@@ -1,0 +1,107 @@
+# ==============================================================================
+# T-Shirt Mockup and Customization Studio — .gitignore
+# ==============================================================================
+# Note: .gitignore helps prevent untracked local files from being staged
+# accidentally. It is NOT a complete secret-protection mechanism and does NOT
+# untrack files already committed to Git.
+
+# ------------------------------------------------------------------------------
+# 1. Environment Variables and Local Secrets
+# ------------------------------------------------------------------------------
+# Ignore real environment files across the repository while explicitly allowing
+# safe .env.example templates (negation rule must follow the ignore rules).
+.env
+.env.*
+!.env.example
+
+# Local certificate/private-key files and provisional local secrets folder
+*.pem
+*.key
+/secrets/
+
+# ------------------------------------------------------------------------------
+# 2. Frontend Dependencies, Builds, Caches, and Test Coverage (Vite / React / TS)
+# ------------------------------------------------------------------------------
+# Keep frontend/package.json and frontend/package-lock.json eligible for tracking.
+node_modules/
+/frontend/dist/
+/frontend/dist-ssr/
+/frontend/.vite/
+/frontend/coverage/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+
+# ------------------------------------------------------------------------------
+# 3. Backend Python Virtual Environments, Bytecode, Packaging, and Tool Caches
+# ------------------------------------------------------------------------------
+# Keep Python source code, dependency manifests, lockfiles, tests, and Alembic
+# migrations eligible for tracking.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Packaging build outputs
+/backend/build/
+/backend/dist/
+*.egg-info/
+.eggs/
+
+# Candidate Python test, lint, type-check, and coverage caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+coverage/
+
+# ------------------------------------------------------------------------------
+# 4. Backend-Managed Local Runtime Storage, Database Runtime, and Logs
+# ------------------------------------------------------------------------------
+# Provisional local runtime storage roots for originals/, background_removed/,
+# enhanced/, exports/, and tmp/ staging files. Anchored so source modules and
+# test fixtures are unaffected; final paths are subject to implementation.
+/backend/storage/
+/storage/
+
+# Provisional local database runtime and backup directories.
+# Do NOT globally ignore *.sql, *.db, or *.sqlite3 so approved database test
+# fixtures and intentional SQL files remain eligible for tracking.
+/backend/pgdata/
+/backend/backups/
+/backend/runtime/
+*.dump
+*.sql.bak
+
+# Application logs
+logs/
+*.log
+
+# ------------------------------------------------------------------------------
+# 5. Downloaded AI Model Weights and Inference Caches (Provisional Paths)
+# ------------------------------------------------------------------------------
+# Downloaded AI model weights must be stored inside designated ignored
+# directories rather than relying on global weight file-extension rules.
+# Review and update these paths in .gitignore once final AI model cache paths
+# are confirmed. Do NOT ignore backend/app/models/ (SQLAlchemy ORM models),
+# approved AI test fixtures, or 3D garment viewer assets (.glb, .gltf, images).
+/backend/ai_models/
+/backend/.cache/
+
+# ------------------------------------------------------------------------------
+# 6. Editor, IDE, and Operating System Files
+# ------------------------------------------------------------------------------
+# Shared VS Code configuration may be selectively allowed later if required and
+# reviewed. Shared project config (e.g., .editorconfig, tsconfig.json) stays
+# eligible for tracking.
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
