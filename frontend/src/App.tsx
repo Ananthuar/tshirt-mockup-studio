@@ -28,6 +28,12 @@ function App() {
         >
           Count is {count}
         </button>
+        <div
+          data-testid="tailwind-verification"
+          className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-semibold"
+        >
+          Tailwind CSS is working
+        </div>
       </section>
 
       <div className="ticks"></div>
