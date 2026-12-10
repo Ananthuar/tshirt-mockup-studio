@@ -1,0 +1,21 @@
+# Resolved backend application dependencies for backend/.venv (Python 3.12, Linux x86_64)
+# Derived from backend/requirements.in.
+# Excludes Conda-provisioned Python packaging tools (packaging, pip, setuptools, wheel).
+
+# Direct dependencies
+fastapi==0.166.0
+pydantic==2.14.4
+uvicorn==0.56.0
+
+# Transitive dependencies
+annotated-doc==0.0.7        # via fastapi
+annotated-types==0.8.0      # via pydantic
+anyio==4.16.0               # via fastapi, starlette
+click==8.5.1                # via uvicorn
+h11==0.16.0                 # via uvicorn
+idna==3.21                  # via anyio
+opentelemetry-api==1.46.1   # via fastapi
+pydantic-core==2.50.5       # via pydantic
+starlette==1.10.0           # via fastapi
+typing-extensions==4.16.0   # via anyio, fastapi, opentelemetry-api, pydantic, pydantic-core, starlette, typing-inspection
+typing-inspection==0.4.5    # via fastapi, pydantic

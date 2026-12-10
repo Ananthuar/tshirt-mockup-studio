@@ -1,0 +1,5 @@
+# Direct backend application dependencies (Phase 5 - FastAPI Foundation)
+# Resolved complete dependency set is pinned in backend/requirements.txt.
+fastapi==0.166.0
+pydantic==2.14.4
+uvicorn==0.56.0
