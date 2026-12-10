@@ -1,20 +1,37 @@
 import { useRef } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import type { Mesh } from 'three'
+import { useVerificationStore } from '../store/useVerificationStore'
+
+type RotationSpeed = ReturnType<
+  typeof useVerificationStore.getState
+>['rotationSpeed']
+
+const ROTATION_SPEEDS: Record<RotationSpeed, number> = {
+  off: 0,
+  slow: 0.3,
+  normal: 0.6,
+  fast: 1.2,
+}
+
+const INITIAL_CUBE_ROTATION: [number, number, number] = [0.3, 0.4, 0]
 
 function RotatingCube() {
   const meshRef = useRef<Mesh>(null)
+  const color = useVerificationStore((state) => state.color)
+  const rotationSpeed = useVerificationStore((state) => state.rotationSpeed)
+  const rotationRate = ROTATION_SPEEDS[rotationSpeed]
 
   useFrame((_, delta) => {
-    if (meshRef.current) {
-      meshRef.current.rotation.y += delta * 0.6
+    if (meshRef.current && rotationRate > 0) {
+      meshRef.current.rotation.y += delta * rotationRate
     }
   })
 
   return (
-    <mesh ref={meshRef} rotation={[0.3, 0.4, 0]}>
+    <mesh ref={meshRef} rotation={INITIAL_CUBE_ROTATION}>
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#10b981" />
+      <meshStandardMaterial color={color} />
     </mesh>
   )
 }

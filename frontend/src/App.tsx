@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import ThreeVerification from './components/ThreeVerification'
+import VerificationControls from './components/VerificationControls'
 import heroImg from './assets/hero.png'
 import reactLogo from './assets/react.svg'
 import viteLogo from './assets/vite.svg'
@@ -40,6 +41,7 @@ function App() {
       <div className="ticks"></div>
 
       <ThreeVerification />
+      <VerificationControls />
 
       <section id="next-steps">
         <div id="docs">
