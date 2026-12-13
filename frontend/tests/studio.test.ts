@@ -14,7 +14,16 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import * as THREE from 'three'
 
+import {
+  CAMERA_MAX_DISTANCE,
+  CAMERA_MAX_POLAR_ANGLE,
+  CAMERA_MIN_DISTANCE,
+  CAMERA_MIN_POLAR_ANGLE,
+  advanceCameraOrbitalTransition,
+  createCameraOrbitalTransition,
+} from '../src/utils/cameraTransition.ts'
 import {
   computeInitialPlacementSizeCm,
   computeRotatedOutOfBoundsPercentage,
@@ -23,7 +32,10 @@ import {
   normalizeRotationDeg,
   roundHalfUp2,
 } from '../src/utils/printValidation.ts'
-import { createProceduralTShirtGeometries } from '../src/utils/tshirtGeometry.ts'
+import {
+  CAMERA_PRESETS,
+  createProceduralTShirtGeometries,
+} from '../src/utils/tshirtGeometry.ts'
 import { serializeSurfacesToApi } from '../src/services/apiClient.ts'
 import { useDesignStore } from '../src/store/useDesignStore.ts'
 import type {
@@ -813,4 +825,121 @@ test('garment catalog selection respects project calibration anchoring and uncal
   })
   useDesignStore.getState().selectGarment(SAMPLE_GARMENT.id)
   assert.equal(useDesignStore.getState().garment?.id, uncalibratedGarment.id)
+})
+
+test('spherical camera transitions orbit smoothly across all 12 surface pairs, 180-deg flips, rapid retargeting, and all frame rates', () => {
+  const surfaces = ['front', 'back', 'left_sleeve', 'right_sleeve'] as const
+  const frameDeltas = [1 / 120, 1 / 60, 1 / 30, 1 / 15]
+
+  // 1. All 12 ordered transitions across 15/30/60/120 FPS (including Front <-> Back 180-deg opposite views)
+  for (const fromPreset of surfaces) {
+    for (const toPreset of surfaces) {
+      if (fromPreset === toPreset) {
+        continue
+      }
+      for (const dt of frameDeltas) {
+        const fromCfg = CAMERA_PRESETS[fromPreset]
+        const toCfg = CAMERA_PRESETS[toPreset]
+        const transition = createCameraOrbitalTransition({
+          currentPosition: new THREE.Vector3(...fromCfg.position),
+          currentTarget: new THREE.Vector3(...fromCfg.target),
+          currentGarmentYaw: 0,
+          preset: toPreset,
+        })
+
+        let lastSample = advanceCameraOrbitalTransition(transition, 0)
+        let steps = 0
+        while (!lastSample.completed && steps < 400) {
+          lastSample = advanceCameraOrbitalTransition(transition, dt)
+          steps += 1
+
+          const offset = lastSample.position.clone().sub(lastSample.target)
+          const spherical = new THREE.Spherical().setFromVector3(offset)
+
+          // Never clip through garment (radius stays outside garment envelope >= 1.0m)
+          assert.ok(
+            spherical.radius >= 1.0 && spherical.radius <= CAMERA_MAX_DISTANCE,
+            `${fromPreset}->${toPreset} @dt=${dt.toFixed(4)}: radius ${spherical.radius} clipped`,
+          )
+          // Never climb toward top/bottom pole singularity
+          assert.ok(
+            spherical.phi >= CAMERA_MIN_POLAR_ANGLE && spherical.phi <= CAMERA_MAX_POLAR_ANGLE,
+            `${fromPreset}->${toPreset} @dt=${dt.toFixed(4)}: phi ${spherical.phi} hit pole`,
+          )
+          // Specifically for equatorial Front <-> Back, polar angle stays strictly equatorial (> 80 deg)
+          if (
+            (fromPreset === 'front' && toPreset === 'back') ||
+            (fromPreset === 'back' && toPreset === 'front')
+          ) {
+            assert.ok(
+              spherical.phi > (80 * Math.PI) / 180 && spherical.phi < (100 * Math.PI) / 180,
+              `Opposite ${fromPreset}->${toPreset} deviated toward pole: phi=${(spherical.phi * 180) / Math.PI}`,
+            )
+          }
+        }
+
+        assert.equal(lastSample.completed, true, `${fromPreset}->${toPreset} failed to complete`)
+        const expectedPos = new THREE.Vector3(...toCfg.position)
+        const expectedTarget = new THREE.Vector3(...toCfg.target)
+        assert.ok(
+          lastSample.position.distanceTo(expectedPos) < 1e-5,
+          `${fromPreset}->${toPreset} ended at ${lastSample.position.toArray()} instead of ${expectedPos.toArray()}`,
+        )
+        assert.ok(lastSample.target.distanceTo(expectedTarget) < 1e-5)
+        assert.equal(lastSample.garmentYaw, 0)
+      }
+    }
+  }
+
+  // 2. Mid-animation retargeting + manual camera near north pole + turntable yaw reset + zoom preservation
+  const manualNearPolePos = new THREE.Vector3(0.05, 1.15, 0.45)
+  const manualTarget = new THREE.Vector3(0, -0.01, 0)
+  const tr1 = createCameraOrbitalTransition({
+    currentPosition: manualNearPolePos,
+    currentTarget: manualTarget,
+    currentGarmentYaw: Math.PI * 1.4, // ~252 deg turntable spin -> wraps to -108 deg -> eases to 0
+    preset: 'back',
+    zoomScale: 0.8,
+  })
+  // Interrupt mid-flight at 0.25s and immediately retarget to left_sleeve
+  const mid = advanceCameraOrbitalTransition(tr1, 0.25)
+  assert.equal(mid.completed, false)
+  assert.ok(Math.abs(mid.garmentYaw) < Math.PI)
+
+  const tr2 = createCameraOrbitalTransition({
+    currentPosition: mid.position,
+    currentTarget: mid.target,
+    currentGarmentYaw: mid.garmentYaw,
+    preset: 'left_sleeve',
+    zoomScale: 0.8,
+  })
+  let finalSample = mid
+  for (let i = 0; i < 60 && !finalSample.completed; i += 1) {
+    finalSample = advanceCameraOrbitalTransition(tr2, 1 / 60)
+  }
+  assert.equal(finalSample.completed, true)
+  assert.equal(finalSample.garmentYaw, 0)
+  const finalDist = finalSample.position.distanceTo(finalSample.target)
+  const expectedZoomedSleeveDist = new THREE.Vector3(...CAMERA_PRESETS.left_sleeve.position)
+    .sub(new THREE.Vector3(...CAMERA_PRESETS.left_sleeve.target))
+    .length() * 0.8
+  assert.ok(Math.abs(finalDist - expectedZoomedSleeveDist) < 1e-4)
+
+  // 3. Reset View ('overview') always restores canonical unzoomed distance
+  const resetTr = createCameraOrbitalTransition({
+    currentPosition: finalSample.position,
+    currentTarget: finalSample.target,
+    currentGarmentYaw: 0.5,
+    preset: 'overview',
+    zoomScale: 0.7, // Must be ignored for 'overview'
+  })
+  let resetEnd = advanceCameraOrbitalTransition(resetTr, 0)
+  for (let i = 0; i < 60 && !resetEnd.completed; i += 1) {
+    resetEnd = advanceCameraOrbitalTransition(resetTr, 1 / 60)
+  }
+  assert.equal(resetEnd.completed, true)
+  assert.ok(
+    resetEnd.position.distanceTo(new THREE.Vector3(...CAMERA_PRESETS.overview.position)) < 1e-5,
+  )
+  assert.ok(resetEnd.position.distanceTo(resetEnd.target) >= CAMERA_MIN_DISTANCE)
 })

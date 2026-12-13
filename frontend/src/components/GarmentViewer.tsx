@@ -26,9 +26,16 @@ import type {
 import { SURFACE_ORDER } from '../types/design.ts'
 import { getSurfaceCalibration } from '../utils/printValidation.ts'
 import {
-  CAMERA_PRESETS,
-  createProceduralTShirtGeometries,
-} from '../utils/tshirtGeometry.ts'
+  CAMERA_MAX_DISTANCE,
+  CAMERA_MAX_POLAR_ANGLE,
+  CAMERA_MIN_DISTANCE,
+  CAMERA_MIN_POLAR_ANGLE,
+  advanceCameraOrbitalTransition,
+  createCameraOrbitalTransition,
+  getPresetBaseRadius,
+} from '../utils/cameraTransition.ts'
+import type { CameraOrbitalTransition } from '../utils/cameraTransition.ts'
+import { createProceduralTShirtGeometries } from '../utils/tshirtGeometry.ts'
 
 const TURNTABLE_RAD_PER_SEC: Record<TurntableSpeed, number> = {
   off: 0,
@@ -119,82 +126,125 @@ function CameraRig({
   preset,
   focusNonce,
   garmentGroupRef,
+  isTransitioningRef,
 }: {
   preset: CameraPreset
   focusNonce: number
   garmentGroupRef: React.RefObject<THREE.Group | null>
+  isTransitioningRef: React.MutableRefObject<boolean>
 }) {
   const { camera, gl } = useThree()
   const controlsRef = useRef<OrbitControls | null>(null)
-  const desiredPosRef = useRef<THREE.Vector3 | null>(null)
-  const desiredTargetRef = useRef<THREE.Vector3 | null>(null)
-  const resetYawRef = useRef(false)
+  const transitionRef = useRef<CameraOrbitalTransition | null>(null)
+  const activePresetRef = useRef<CameraPreset>(preset)
+  const userZoomScaleRef = useRef<number>(1.0)
+  const hasInitializedRef = useRef<boolean>(false)
 
   useEffect(() => {
     const controls = new OrbitControls(camera, gl.domElement)
     controls.enableDamping = true
     controls.dampingFactor = 0.08
     controls.enablePan = false
-    controls.minDistance = 0.65
-    controls.maxDistance = 2.4
-    controls.minPolarAngle = Math.PI * 0.14
-    controls.maxPolarAngle = Math.PI * 0.86
+    controls.minDistance = CAMERA_MIN_DISTANCE
+    controls.maxDistance = CAMERA_MAX_DISTANCE
+    controls.minPolarAngle = CAMERA_MIN_POLAR_ANGLE
+    controls.maxPolarAngle = CAMERA_MAX_POLAR_ANGLE
+    controls.target.set(0, -0.01, 0)
+    controls.update()
 
     const onStartInteraction = () => {
-      // Cancel preset camera lerp immediately when the user drags/zooms manually.
-      desiredPosRef.current = null
-      desiredTargetRef.current = null
-      resetYawRef.current = false
+      // Cancel any active preset orbital animation immediately when the user orbits/zooms manually.
+      transitionRef.current = null
+      isTransitioningRef.current = false
+      controls.enableDamping = true
     }
+
+    const onEndInteraction = () => {
+      // Record relative zoom ratio after manual user zoom so surface switches preserve user zoom.
+      if (!transitionRef.current) {
+        const baseRadius = getPresetBaseRadius(activePresetRef.current)
+        if (baseRadius > 0) {
+          const liveRadius = camera.position.distanceTo(controls.target)
+          userZoomScaleRef.current = THREE.MathUtils.clamp(liveRadius / baseRadius, 0.65, 1.35)
+        }
+      }
+    }
+
     controls.addEventListener('start', onStartInteraction)
+    controls.addEventListener('end', onEndInteraction)
     controlsRef.current = controls
 
     return () => {
       controls.removeEventListener('start', onStartInteraction)
+      controls.removeEventListener('end', onEndInteraction)
       controls.dispose()
       controlsRef.current = null
+      isTransitioningRef.current = false
     }
-  }, [camera, gl])
+  }, [camera, gl, isTransitioningRef])
 
   useEffect(() => {
-    const cfg = CAMERA_PRESETS[preset]
-    desiredPosRef.current = new THREE.Vector3(...cfg.position)
-    desiredTargetRef.current = new THREE.Vector3(...cfg.target)
-    resetYawRef.current = true
-  }, [preset, focusNonce])
+    const controls = controlsRef.current
+    if (!controls) {
+      return
+    }
+    if (!hasInitializedRef.current && focusNonce === 0) {
+      // Initial mount already starts at canonical Front camera position; avoid pointless initial lerp.
+      hasInitializedRef.current = true
+      activePresetRef.current = preset
+      return
+    }
+    hasInitializedRef.current = true
+
+    if (preset === 'overview') {
+      userZoomScaleRef.current = 1.0
+    } else if (!transitionRef.current) {
+      // Capture any live manual zoom before orbiting to the next surface preset.
+      const prevBaseRadius = getPresetBaseRadius(activePresetRef.current)
+      if (prevBaseRadius > 0) {
+        const liveRadius = camera.position.distanceTo(controls.target)
+        userZoomScaleRef.current = THREE.MathUtils.clamp(liveRadius / prevBaseRadius, 0.65, 1.35)
+      }
+    }
+    activePresetRef.current = preset
+
+    // Flush any residual OrbitControls damping momentum before starting deterministic spherical orbit.
+    controls.enableDamping = false
+    controls.update()
+
+    const currentGarmentYaw = garmentGroupRef.current?.rotation.y ?? 0
+    transitionRef.current = createCameraOrbitalTransition({
+      currentPosition: camera.position,
+      currentTarget: controls.target,
+      currentGarmentYaw,
+      preset,
+      zoomScale: userZoomScaleRef.current,
+    })
+    isTransitioningRef.current = true
+  }, [camera, focusNonce, garmentGroupRef, isTransitioningRef, preset])
 
   useFrame((_state, delta) => {
     const controls = controlsRef.current
     if (!controls) {
       return
     }
-    const clampedDelta = Math.min(delta, 0.05)
 
-    if (desiredPosRef.current && desiredTargetRef.current) {
-      const alpha = 1 - Math.exp(-8 * clampedDelta)
-      camera.position.lerp(desiredPosRef.current, alpha)
-      controls.target.lerp(desiredTargetRef.current, alpha)
-
-      if (resetYawRef.current && garmentGroupRef.current) {
-        const currentY = garmentGroupRef.current.rotation.y
-        // Shortest angular distance back to 0 so focused surface faces the camera cleanly.
-        const wrapped = ((currentY + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI
-        garmentGroupRef.current.rotation.y = wrapped * (1 - alpha)
-        if (Math.abs(wrapped) < 0.005) {
-          garmentGroupRef.current.rotation.y = 0
-          resetYawRef.current = false
-        }
+    const active = transitionRef.current
+    if (active) {
+      const sample = advanceCameraOrbitalTransition(active, delta)
+      camera.position.copy(sample.position)
+      controls.target.copy(sample.target)
+      if (garmentGroupRef.current) {
+        garmentGroupRef.current.rotation.y = sample.garmentYaw
       }
+      controls.update()
 
-      if (
-        camera.position.distanceTo(desiredPosRef.current) < 0.004 &&
-        controls.target.distanceTo(desiredTargetRef.current) < 0.004
-      ) {
-        camera.position.copy(desiredPosRef.current)
-        controls.target.copy(desiredTargetRef.current)
-        desiredPosRef.current = null
-        desiredTargetRef.current = null
+      if (sample.completed) {
+        transitionRef.current = null
+        isTransitioningRef.current = false
+        controls.enableDamping = true
       }
+      return
     }
 
     controls.update()
@@ -240,6 +290,7 @@ function TShirtScene() {
   const cameraFocusNonce = useDesignStore((s) => s.viewer.cameraFocusNonce)
 
   const garmentGroupRef = useRef<THREE.Group | null>(null)
+  const isCameraTransitioningRef = useRef<boolean>(false)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
   const inFlightImagesRef = useRef<Map<string, HTMLImageElement>>(new Map())
 
@@ -368,9 +419,10 @@ function TShirtScene() {
   }, [rightSleeve, syncSurfaceTexture])
 
   // Smooth turntable animation directly on the Three.js Group ref (zero Zustand writes).
+  // Pauses cleanly during an active camera preset transition so yaw reset never fights turntable spin.
   useFrame((_state, delta) => {
     const speed = TURNTABLE_RAD_PER_SEC[turntableSpeed]
-    if (speed > 0 && garmentGroupRef.current) {
+    if (speed > 0 && garmentGroupRef.current && !isCameraTransitioningRef.current) {
       garmentGroupRef.current.rotation.y += Math.min(delta, 0.05) * speed
     }
   })
@@ -389,6 +441,7 @@ function TShirtScene() {
         preset={cameraPreset}
         focusNonce={cameraFocusNonce}
         garmentGroupRef={garmentGroupRef}
+        isTransitioningRef={isCameraTransitioningRef}
       />
 
       <group ref={garmentGroupRef} position={[0, 0.01, 0]}>
