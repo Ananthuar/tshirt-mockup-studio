@@ -89,28 +89,104 @@ All core design specifications are currently at **Version 1.0**:
 
 ## Development Status
 
-- **Current Phase:** Documentation and repository baseline ready for initial commit review.
-- **Application Code:** Implementation has **not** started; no frontend or backend features are implemented or tested yet.
-- **Completed Milestones:**
-  - Prepared Version 1.0 project specifications: [Software Requirements Specification](docs/SRS.md), [System Architecture](docs/ARCHITECTURE.md), [Database Design](docs/DATABASE.md), [REST API Specification](docs/API.md), and [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md).
-  - Configured the root `.gitignore` for frontend, backend, database runtime, and provisional AI cache exclusions.
-  - Completed and verified the Version 1.0 cross-document consistency pass aligning all specifications and repository configuration.
-- **Upcoming Milestones:**
-  1. Review and create the initial documentation baseline Git commit.
-  2. Verify frontend runtime and dependency compatibility.
-  3. Initialize and test the frontend application.
-  4. Verify backend runtime and dependency compatibility.
-  5. Initialize and test the backend application.
-  6. Perform dedicated AI library compatibility and feasibility testing before implementing AI features.
+- **Current Phase:** PostgreSQL and Database Foundation completed on `main` (following Frontend React/TypeScript/Tailwind/Three.js/Zustand and Backend FastAPI foundations).
+- **Implemented Foundations:**
+  - Version 1.0 project specifications: [Software Requirements Specification](docs/SRS.md), [System Architecture](docs/ARCHITECTURE.md), [Database Design](docs/DATABASE.md), [REST API Specification](docs/API.md), and [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md).
+  - Frontend foundation in `frontend/` (React, TypeScript, Vite, Tailwind CSS v4, Three.js / React Three Fiber, Zustand verification slice).
+  - Backend foundation in `backend/` (Python `3.12.16`, FastAPI `0.166.0`, temporary liveness `GET /api/v1/health`, typed `pydantic-settings` config, synchronous SQLAlchemy `2.1.10` + `psycopg[binary]` `3.3.10`, all five approved core ORM models, Alembic `1.20.1` initial migration, and isolated project-local PostgreSQL `18.7` setup).
+- **Pending Milestones:**
+  - Backend file storage (`FileStorageService`), full `GET /api/v1/health` readiness checks, and image processing foundation.
+  - Core `/api/v1` domain endpoints, 3D garment model calibration, AI compatibility testing (`rembg`, Real-ESRGAN), and mandatory pre-exposure authentication/authorization (`NFR-S5`).
 
 ---
 
-## Installation and Running the Project
+## Local Development Setup and Commands
 
-Verified installation, configuration, and execution instructions will be added here after frontend and backend initialization is complete and tested.
+All commands below assume the repository root (`tshirt-mockup-studio/`) as the current working directory. PostgreSQL and FastAPI bind strictly to IPv4 loopback (`127.0.0.1`) during isolated local development.
 
-- **Recorded Host Development Environment (Unverified Against Project Dependencies):** Arch Linux (`fish` shell), Node.js `v26.13.0`, npm `12.2.2`, Python `3.13.9`, Git `2.56.0`.
-- **Finalized Project Runtime Requirements:** Pending compatibility testing—do not assume the recorded host versions are finalized project runtime requirements, particularly for Python AI libraries.
+### 1. Configure Local Environment Variables
+
+Copy the tracked template to a protected, gitignored local file (`chmod 600`) and replace the placeholder credentials with strong locally generated passwords:
+
+```bash
+cp backend/.env.example backend/.env
+chmod 600 backend/.env
+```
+
+Never commit `backend/.env` or hardcode database passwords in source files or `backend/alembic.ini`.
+
+### 2. Start and Stop PostgreSQL
+
+PostgreSQL `18.7` runs on demand from the isolated project-local Conda prefix (`backend/runtime/pg-env`) with data stored in `backend/pgdata` (both gitignored) — no system service or boot autostart is enabled.
+
+- **Start PostgreSQL:**
+  ```bash
+  backend/runtime/pg-env/bin/pg_ctl -D backend/pgdata -l backend/runtime/postgres.log -w start
+  backend/runtime/pg-env/bin/pg_isready -h 127.0.0.1 -p 5432
+  ```
+- **Check status:**
+  ```bash
+  backend/runtime/pg-env/bin/pg_ctl -D backend/pgdata status
+  ```
+- **Stop PostgreSQL gracefully:**
+  ```bash
+  backend/runtime/pg-env/bin/pg_ctl -D backend/pgdata -m fast -w stop
+  ```
+
+### 3. Run Alembic Database Migrations
+
+Alembic reads `DATABASE_MIGRATION_URL` (for `tshirt_studio_dev`) or `TEST_DATABASE_MIGRATION_URL` (for `tshirt_studio_test`) from `backend/.env` via `backend/alembic/env.py`:
+
+- **Apply migrations to development database (`tshirt_studio_dev`):**
+  ```bash
+  backend/.venv/bin/alembic -c backend/alembic.ini upgrade head
+  ```
+- **Verify zero schema drift against `tshirt_studio_dev`:**
+  ```bash
+  backend/.venv/bin/alembic -c backend/alembic.ini check
+  ```
+- **Apply migrations to isolated test database (`tshirt_studio_test`):**
+  ```bash
+  backend/.venv/bin/alembic -c backend/alembic.ini -x target=test upgrade head
+  ```
+
+### 4. Start the FastAPI Backend
+
+Run Uvicorn bound strictly to loopback (`127.0.0.1:8000`):
+
+```bash
+backend/.venv/bin/python -s -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+Verify the temporary liveness endpoint while running:
+
+```bash
+curl http://127.0.0.1:8000/api/v1/health
+```
+
+### 5. Run Automated Database Foundation Tests
+
+Tests run strictly against the isolated `tshirt_studio_test` database using synthetic data only (never `tshirt_studio_dev`). Ensure PostgreSQL is started first:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python -s -m unittest discover -s backend/tests -v
+```
+
+### 6. Back Up and Restore the Database
+
+Create compressed logical backups inside the gitignored `backend/backups/` directory (prompting interactively for the migrator password via `-W` so credentials stay out of shell history):
+
+```bash
+backend/runtime/pg-env/bin/pg_dump -h 127.0.0.1 -p 5432 -U tshirt_studio_migrator -W -Fc -f backend/backups/tshirt_studio_dev_$(date +%Y%m%d_%H%M%S).dump tshirt_studio_dev
+```
+
+Verify or restore into a target database using `pg_restore`:
+
+```bash
+backend/runtime/pg-env/bin/pg_restore -h 127.0.0.1 -p 5432 -U tshirt_studio_migrator -W --clean --if-exists -d tshirt_studio_test backend/backups/<backup-file>.dump
+```
+
+*(Note: Once `FileStorageService` is implemented, pair PostgreSQL dumps with a backup of the backend-managed binary storage root.)*
 
 ---
 

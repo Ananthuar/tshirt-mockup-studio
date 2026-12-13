@@ -3,8 +3,13 @@
 # Excludes Conda-provisioned Python packaging tools (packaging, pip, setuptools, wheel).
 
 # Direct dependencies
+alembic==1.20.1
 fastapi==0.166.0
+psycopg==3.3.10
+psycopg-binary==3.3.10      # via psycopg[binary]
 pydantic==2.14.4
+pydantic-settings==2.16.4
+SQLAlchemy==2.1.10
 uvicorn==0.56.0
 
 # Transitive dependencies
@@ -14,8 +19,11 @@ anyio==4.16.0               # via fastapi, starlette
 click==8.5.1                # via uvicorn
 h11==0.16.0                 # via uvicorn
 idna==3.21                  # via anyio
+Mako==1.4.3                 # via alembic
+MarkupSafe==3.0.4           # via Mako
 opentelemetry-api==1.46.1   # via fastapi
 pydantic-core==2.50.5       # via pydantic
+python-dotenv==1.2.4        # via pydantic-settings
 starlette==1.10.0           # via fastapi
-typing-extensions==4.16.0   # via anyio, fastapi, opentelemetry-api, pydantic, pydantic-core, starlette, typing-inspection
-typing-inspection==0.4.5    # via fastapi, pydantic
+typing-extensions==4.16.0   # via alembic, anyio, fastapi, opentelemetry-api, pydantic, pydantic-core, SQLAlchemy, starlette, typing-inspection
+typing-inspection==0.4.5    # via fastapi, pydantic, pydantic-settings
