@@ -1,8 +1,23 @@
 import type {
   ApiErrorDetail,
   ApiErrorEnvelope,
+  ArtworkUploadResponseDto,
+  GarmentListResponse,
+  GarmentRecord,
   HealthResponse,
-} from '../types/api'
+  ProjectListResponseDto,
+  ProjectResponseDto,
+  ProjectSaveRequestDto,
+  ProjectValidationResponseDto,
+  SurfaceName,
+  SurfacesMapInputDto,
+} from '../types/api.ts'
+import type { SurfacesStateMap } from '../types/design.ts'
+import { SURFACE_ORDER } from '../types/design.ts'
+import {
+  normalizeDimensionCm,
+  normalizeRotationDeg,
+} from '../utils/printValidation.ts'
 
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000/api/v1'
 
@@ -26,11 +41,29 @@ export class ApiClientError extends Error {
 }
 
 export function getApiBaseUrl(): string {
-  const configured = import.meta.env.VITE_API_BASE_URL
+  const configured =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? import.meta.env.VITE_API_BASE_URL
+      : undefined
   if (typeof configured === 'string' && configured.trim().length > 0) {
     return configured.trim().replace(/\/+$/, '')
   }
   return DEFAULT_API_BASE_URL
+}
+
+/**
+ * Resolve a backend-returned relative asset path (e.g. `/api/v1/artworks/{id}/file`)
+ * against the configured backend origin without assuming Vite and FastAPI share an origin.
+ */
+export function resolveBackendAssetUrl(fileUrl: string): string {
+  if (/^https?:\/\//i.test(fileUrl)) {
+    return fileUrl
+  }
+  const base = getApiBaseUrl()
+  const originMatch = /^(https?:\/\/[^/]+)/i.exec(base)
+  const origin = originMatch ? originMatch[1] : 'http://127.0.0.1:8000'
+  const normalizedPath = fileUrl.startsWith('/') ? fileUrl : `/${fileUrl}`
+  return `${origin}${normalizedPath}`
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -71,22 +104,26 @@ function isHealthResponse(value: unknown): value is HealthResponse {
   )
 }
 
-export async function fetchBackendHealth(
-  signal?: AbortSignal,
-): Promise<HealthResponse> {
-  const url = `${getApiBaseUrl()}/health`
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    signal,
-  })
-
-  let parsed: unknown = null
+async function parseJsonSafe(response: Response): Promise<unknown> {
   try {
-    parsed = await response.json()
+    return await response.json()
   } catch {
-    parsed = null
+    return null
   }
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const url = `${getApiBaseUrl()}${path.startsWith('/') ? path : `/${path}`}`
+  const headers = new Headers(init.headers)
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json')
+  }
+
+  const response = await fetch(url, { ...init, headers })
+  const parsed = await parseJsonSafe(response)
 
   if (!response.ok) {
     if (isApiErrorEnvelope(parsed)) {
@@ -98,19 +135,170 @@ export async function fetchBackendHealth(
       )
     }
     throw new ApiClientError(
-      `Backend health request failed with HTTP ${response.status}.`,
+      `API request failed with HTTP ${response.status}.`,
       response.status,
       'HTTP_ERROR',
     )
   }
 
+  return parsed as T
+}
+
+export async function fetchBackendHealth(
+  signal?: AbortSignal,
+): Promise<HealthResponse> {
+  const parsed = await requestJson<unknown>('/health', {
+    method: 'GET',
+    signal,
+  })
   if (!isHealthResponse(parsed)) {
     throw new ApiClientError(
       'Backend returned an unexpected health response shape.',
-      response.status,
+      500,
       'INVALID_RESPONSE',
     )
   }
-
   return parsed
+}
+
+export async function fetchGarments(
+  signal?: AbortSignal,
+): Promise<GarmentRecord[]> {
+  const data = await requestJson<GarmentListResponse>(
+    '/garments?latest_only=true',
+    { method: 'GET', signal },
+  )
+  return data.items
+}
+
+export async function createDraftProject(params: {
+  garmentId?: string
+  name?: string
+  garmentColor?: string
+}): Promise<ProjectResponseDto> {
+  const body: Record<string, string> = {}
+  if (params.garmentId) {
+    body.garment_id = params.garmentId
+  }
+  if (params.name) {
+    body.name = params.name
+  }
+  if (params.garmentColor) {
+    body.garment_color = params.garmentColor
+  }
+  return requestJson<ProjectResponseDto>('/projects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function fetchSavedProjects(
+  limit = 50,
+  offset = 0,
+): Promise<ProjectListResponseDto> {
+  return requestJson<ProjectListResponseDto>(
+    `/projects?status=saved&limit=${limit}&offset=${offset}`,
+    { method: 'GET' },
+  )
+}
+
+export async function fetchProject(
+  projectId: string,
+): Promise<ProjectResponseDto> {
+  return requestJson<ProjectResponseDto>(`/projects/${projectId}`, {
+    method: 'GET',
+  })
+}
+
+export function serializeSurfacesToApi(
+  surfaces: SurfacesStateMap,
+): SurfacesMapInputDto {
+  const result = {} as SurfacesMapInputDto
+  for (const surface of SURFACE_ORDER) {
+    const placement = surfaces[surface]
+    if (!placement) {
+      result[surface] = null
+    } else {
+      result[surface] = {
+        artwork_id: placement.activeVariantId,
+        position_x: placement.x,
+        position_y: placement.y,
+        width_cm: normalizeDimensionCm(placement.widthCm) ?? 0.01,
+        height_cm: normalizeDimensionCm(placement.heightCm) ?? 0.01,
+        rotation: normalizeRotationDeg(placement.rotation),
+        locked: placement.isLocked,
+      }
+    }
+  }
+  return result
+}
+
+export async function saveProject(
+  projectId: string,
+  payload: ProjectSaveRequestDto,
+): Promise<ProjectResponseDto> {
+  return requestJson<ProjectResponseDto>(`/projects/${projectId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function archiveProject(projectId: string): Promise<void> {
+  const url = `${getApiBaseUrl()}/projects/${projectId}`
+  const response = await fetch(url, {
+    method: 'DELETE',
+    headers: { Accept: 'application/json' },
+  })
+  if (!response.ok) {
+    const parsed = await parseJsonSafe(response)
+    if (isApiErrorEnvelope(parsed)) {
+      throw new ApiClientError(
+        parsed.error.message,
+        response.status,
+        parsed.error.code,
+        parsed.error.details ?? [],
+      )
+    }
+    throw new ApiClientError(
+      `Archive project request failed with HTTP ${response.status}.`,
+      response.status,
+      'HTTP_ERROR',
+    )
+  }
+}
+
+export async function uploadProjectArtwork(params: {
+  projectId: string
+  file: File
+  surface: SurfaceName
+  operationId: string
+}): Promise<ArtworkUploadResponseDto> {
+  const formData = new FormData()
+  formData.append('file', params.file)
+  formData.append('surface', params.surface)
+  formData.append('operation_id', params.operationId)
+
+  return requestJson<ArtworkUploadResponseDto>(
+    `/projects/${params.projectId}/artworks`,
+    {
+      method: 'POST',
+      body: formData,
+    },
+  )
+}
+
+export async function validateProjectOnServer(
+  projectId: string,
+  surfaces: SurfacesStateMap,
+): Promise<ProjectValidationResponseDto> {
+  return requestJson<ProjectValidationResponseDto>(
+    `/projects/${projectId}/validate`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ surfaces: serializeSurfacesToApi(surfaces) }),
+    },
+  )
 }

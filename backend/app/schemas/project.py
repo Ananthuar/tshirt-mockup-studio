@@ -11,6 +11,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.artwork import ArtworkMetadata, SurfaceName
+from app.schemas.validation import SurfacesMapInput
 
 ProjectStatus = Literal["draft", "saved", "archived"]
 ProjectListFilterStatus = Literal["saved", "draft"]
@@ -24,6 +25,31 @@ class ProjectCreateRequest(BaseModel):
     garment_id: uuid.UUID | None = None
     name: str = Field(default="Untitled Project", max_length=160)
     garment_color: str = Field(default="#FFFFFF")
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed or len(trimmed) > 160:
+            raise ValueError("Project name must be between 1 and 160 non-blank characters.")
+        return trimmed
+
+    @field_validator("garment_color")
+    @classmethod
+    def validate_garment_color(cls, value: str) -> str:
+        if not HEX_COLOR_RE.match(value):
+            raise ValueError("garment_color must be a valid #RRGGBB hexadecimal colour.")
+        return value
+
+
+class ProjectSaveRequest(BaseModel):
+    """Full atomic four-surface project save payload for PUT /api/v1/projects/{project_id}."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=160)
+    garment_color: str
+    surfaces: SurfacesMapInput
 
     @field_validator("name")
     @classmethod

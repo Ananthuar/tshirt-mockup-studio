@@ -1,3 +1,7 @@
+export type SurfaceName = 'front' | 'back' | 'left_sleeve' | 'right_sleeve'
+export type ProcessingType = 'original' | 'background_removed' | 'enhanced'
+export type ProjectStatus = 'draft' | 'saved' | 'archived'
+
 export interface HealthResponse {
   status: 'ok'
   database: 'ok'
@@ -18,4 +22,172 @@ export interface ApiErrorBody {
 
 export interface ApiErrorEnvelope {
   error: ApiErrorBody
+}
+
+export interface SurfaceReferencePoint {
+  name: string
+  label: string
+  origin_offset_y_cm: number
+  center_x_cm: number
+}
+
+export interface SurfaceCalibration {
+  label: string
+  printable_width_cm: number
+  printable_height_cm: number
+  reference_point?: SurfaceReferencePoint
+}
+
+export interface GarmentSurfaceConfig {
+  calibration_status?: 'uncalibrated' | 'provisional' | 'calibrated'
+  provisional_notice?: string
+  garment_reference?: {
+    size: string
+    chest_width_cm: number
+    body_length_cm: number
+    sleeve_length_cm: number
+  }
+  print_validation?: {
+    low_resolution_dpi_threshold?: number | null
+    recommended_dpi_threshold?: number | null
+    threshold_status?: string
+  }
+  surfaces?: Record<SurfaceName, SurfaceCalibration | null>
+}
+
+export interface GarmentRecord {
+  id: string
+  name: string
+  size: string
+  calibration_version: number
+  model_url: string
+  surface_config: GarmentSurfaceConfig
+}
+
+export interface GarmentListResponse {
+  items: GarmentRecord[]
+}
+
+export interface ArtworkMetadataDto {
+  id: string
+  project_id: string
+  parent_artwork_id: string | null
+  original_artwork_id: string
+  processing_type: ProcessingType
+  width_px: number
+  height_px: number
+  has_transparency: boolean
+  file_url: string
+  created_at: string
+}
+
+export interface UploadContextDto {
+  project_id: string
+  surface: SurfaceName | null
+  operation_id: string | null
+}
+
+export interface ArtworkUploadResponseDto extends ArtworkMetadataDto {
+  context: UploadContextDto
+}
+
+export interface SurfacePlacementInputDto {
+  artwork_id: string
+  position_x: number
+  position_y: number
+  width_cm: number
+  height_cm: number
+  rotation: number
+  locked: boolean
+}
+
+export type SurfacesMapInputDto = Record<
+  SurfaceName,
+  SurfacePlacementInputDto | null
+>
+
+export interface SurfacePlacementResponseDto {
+  id: string
+  artwork_id: string
+  original_artwork_id: string
+  position_x: number
+  position_y: number
+  width_cm: number | string
+  height_cm: number | string
+  rotation: number
+  locked: boolean
+}
+
+export type SurfacesMapResponseDto = Record<
+  SurfaceName,
+  SurfacePlacementResponseDto | null
+>
+
+export interface ProjectResponseDto {
+  id: string
+  garment_id: string
+  calibration_version: number
+  name: string
+  garment_color: string
+  status: ProjectStatus
+  surfaces: SurfacesMapResponseDto
+  artworks: ArtworkMetadataDto[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectSummaryDto {
+  id: string
+  garment_id: string
+  name: string
+  garment_color: string
+  status: ProjectStatus
+  configured_surfaces: SurfaceName[]
+  created_at: string
+  updated_at: string
+}
+
+export interface ProjectListResponseDto {
+  items: ProjectSummaryDto[]
+  total: number
+  limit: number
+  offset: number
+}
+
+export interface ProjectSaveRequestDto {
+  name: string
+  garment_color: string
+  surfaces: SurfacesMapInputDto
+}
+
+export interface ReferenceOffsetsCmDto {
+  reference_name: string
+  reference_label: string
+  top_from_reference_cm: number
+  center_from_reference_cm: number
+  horizontal_from_center_cm: number
+}
+
+export interface SurfaceValidationResultDto {
+  artwork_id: string
+  width_px: number
+  height_px: number
+  width_cm: number
+  height_cm: number
+  rotation: number
+  horizontal_dpi: number
+  vertical_dpi: number
+  effective_dpi: number
+  low_resolution_warning: boolean | null
+  out_of_bounds_percentage: number | null
+  reference_offsets_cm: ReferenceOffsetsCmDto | null
+  warnings: string[]
+}
+
+export interface ProjectValidationResponseDto {
+  project_id: string
+  garment_id: string
+  calibration_version: number
+  calibration_available: boolean
+  surfaces: Record<SurfaceName, SurfaceValidationResultDto | null>
 }

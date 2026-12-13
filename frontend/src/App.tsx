@@ -1,135 +1,127 @@
-import { useState } from 'react'
-import BackendConnectivityStatus from './components/BackendConnectivityStatus'
-import ThreeVerification from './components/ThreeVerification'
-import VerificationControls from './components/VerificationControls'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useState } from 'react'
+import ArtworkUploader from './components/ArtworkUploader.tsx'
+import ColorPicker from './components/ColorPicker.tsx'
+import DesignEditor from './components/DesignEditor.tsx'
+import GarmentViewer from './components/GarmentViewer.tsx'
+import Header from './components/Header.tsx'
+import PreviewControls from './components/PreviewControls.tsx'
+import PrintControls from './components/PrintControls.tsx'
+import ProjectsModal from './components/ProjectsModal.tsx'
+import QualityIndicator from './components/QualityIndicator.tsx'
+import SurfaceSelector from './components/SurfaceSelector.tsx'
+import {
+  ApiClientError,
+  fetchBackendHealth,
+  fetchGarments,
+} from './services/apiClient.ts'
+import { useDesignStore } from './store/useDesignStore.ts'
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const garment = useDesignStore((s) => s.garment)
+  const setGarments = useDesignStore((s) => s.setGarments)
+
+  const [backendReady, setBackendReady] = useState<boolean | null>(null)
+  const [bootstrapWarning, setBootstrapWarning] = useState<string | null>(null)
+  const [projectsModalOpen, setProjectsModalOpen] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+
+    Promise.all([
+      fetchBackendHealth(controller.signal),
+      fetchGarments(controller.signal),
+    ])
+      .then(([_health, garments]) => {
+        if (!active) {
+          return
+        }
+        setBackendReady(true)
+        setGarments(garments)
+        if (garments.length === 0) {
+          setBootstrapWarning(
+            'No garment calibration record is seeded in the backend catalog yet. Run the garment seed command to enable project creation.',
+          )
+        } else {
+          setBootstrapWarning(null)
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active || (err instanceof DOMException && err.name === 'AbortError')) {
+          return
+        }
+        setBackendReady(false)
+        setBootstrapWarning(
+          err instanceof ApiClientError
+            ? `Backend error (${err.code}): ${err.message}`
+            : 'Unable to reach backend API. Ensure PostgreSQL and FastAPI are running on loopback.',
+        )
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [setGarments])
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+    <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100 lg:h-screen lg:overflow-hidden">
+      <Header
+        backendReady={backendReady}
+        onOpenProjectsModal={() => setProjectsModalOpen(true)}
+      />
+
+      {bootstrapWarning && (
         <div
-          data-testid="tailwind-verification"
-          className="bg-emerald-600 text-white px-4 py-2 rounded-lg font-semibold"
+          data-testid="studio-bootstrap-warning"
+          role="alert"
+          className="border-b border-amber-500/40 bg-amber-950/60 px-5 py-2 text-xs text-amber-200"
         >
-          Tailwind CSS is working
+          {bootstrapWarning}
         </div>
-      </section>
+      )}
 
-      <div className="ticks"></div>
+      <main className="grid flex-1 grid-cols-1 gap-4 p-4 lg:min-h-0 lg:grid-cols-[288px_minmax(0,1fr)_336px] lg:overflow-hidden">
+        {/* Left Sidebar: Garment, Colour, Surface Selector, Artwork Upload */}
+        <aside className="flex flex-col gap-3.5 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          <section className="flex flex-col gap-1 rounded-xl border border-slate-700/80 bg-slate-900/90 p-3.5">
+            <h2 className="text-xs font-semibold tracking-wider text-slate-200 uppercase">
+              Garment Baseline
+            </h2>
+            <p data-testid="active-garment-label" className="text-sm font-medium text-white">
+              {garment ? `${garment.name} (Size ${garment.size})` : 'Classic Crew-Neck T-Shirt (Size M)'}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              {garment
+                ? `Calibration v${garment.calibration_version} · ${garment.surface_config.calibration_status ?? 'uncalibrated'}`
+                : 'Procedural 3D prototype garment'}
+            </p>
+          </section>
 
-      <ThreeVerification />
-      <VerificationControls />
-      <BackendConnectivityStatus />
+          <ColorPicker />
+          <SurfaceSelector />
+          <ArtworkUploader />
+        </aside>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+        {/* Center Stage: Interactive 3D Garment Viewer + Viewport Controls */}
+        <section className="flex min-h-[500px] flex-col gap-3 lg:min-h-0">
+          <div className="min-h-0 flex-1">
+            <GarmentViewer />
+          </div>
+          <PreviewControls />
+        </section>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+        {/* Right Sidebar: Interactive 2D Design Editor, Numeric Print Controls, Print Validation */}
+        <aside className="flex flex-col gap-3.5 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          <DesignEditor />
+          <PrintControls />
+          <QualityIndicator />
+        </aside>
+      </main>
+
+      {projectsModalOpen && (
+        <ProjectsModal onClose={() => setProjectsModalOpen(false)} />
+      )}
+    </div>
   )
 }
-
-export default App

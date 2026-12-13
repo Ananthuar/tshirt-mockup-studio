@@ -6,22 +6,25 @@ This prototype is inspired by [https://kwoh.space/mockup](https://kwoh.space/moc
 
 ---
 
-## Planned Features
+## Features and Implementation Status
 
-> **Status Note:** All features listed below are **planned** based on the approved [Software Requirements Specification](docs/SRS.md). Application implementation has not started yet, and no features are currently implemented or tested.
+> **Status Note:** Core backend persistence, image storage/validation, and the interactive 2D/3D T-shirt customization studio are **implemented** on `main` (through Task 20). AI background removal, AI upscaling, design export, quotation requests, and multi-user authentication remain **planned** for subsequent milestones per the approved [Software Requirements Specification](docs/SRS.md).
 
-- **Interactive 3D Garment Visualization:** Orbit and zoom around a 3D T-shirt model (initially focused on T-shirts with size M as the physical measurement reference).
-- **Interactive 2D Design Editor:** Position, resize, rotate, and lock/unlock artwork in a 2D canvas synchronized in real time with the 3D garment preview.
-- **Independent Multi-Surface Customization:** Customize the **front**, **back**, **left sleeve**, and **right sleeve** independently.
-- **Artwork Upload and Manipulation:** Upload transparent PNGs and ordinary raster images while preserving original uploaded files immutably.
-- **Garment Colour Customization:** Select custom garment colours reflected immediately on the 3D model.
-- **Lighting and Turntable Controls:** Switch between **Studio** and **Cinematic** lighting modes and configure turntable rotation (**Off**, **Slow**, **Normal**, **Fast**).
-- **Physical Print Dimensions and Reference Positioning:** View and edit print dimensions in centimetres and placement offsets relative to the collar or other surface-appropriate garment reference points.
-- **DPI and Printable-Area Validation:** Calculate conservative effective DPI, display low-resolution warnings, and report the percentage of artwork extending outside the printable area.
-- **AI-Powered Background Removal:** Generate transparent PNG outputs while preserving original uploads, with preview and explicit Accept/Reject controls.
-- **AI-Powered Image Resolution Enhancement:** Upscale low-resolution artwork while preserving original uploads and alpha transparency, with before/after comparison, Accept/Reject controls, and recalculated effective DPI. *Upscaling increases pixel resolution only and does not guarantee recovery of lost original image detail or print quality.*
-- **Project Saving and Retrieval:** Save, retrieve, and manage customization projects (using non-destructive soft archival for project deletion in the initial prototype).
-- **Undo and Redo:** Reversible editing history across interactive gestures and accepted AI variants.
+### Implemented (Through Task 20)
+- **Interactive 3D Garment Visualization:** Orbit and zoom around an original procedural 3D short-sleeve crew-neck T-shirt model (provisional size M physical reference) using Three.js and React Three Fiber.
+- **Interactive 2D Design Editor:** Drag, corner-resize (with optional aspect-ratio lock), rotate, and lock/unlock artwork in a calibrated 2D print canvas synchronized in real time with the 3D garment preview.
+- **Independent Multi-Surface Customization:** Customize **front**, **back**, **left sleeve**, and **right sleeve** surfaces independently via dedicated UV print meshes and shared Zustand store state.
+- **Artwork Upload and Storage:** Upload static PNG, JPEG, and WebP artwork with server-side signature/pixel-limit validation, EXIF orientation measurement, true alpha-channel transparency detection, and immutable preservation of original files.
+- **Garment Colour Customization:** Select preset fabric swatches or custom `#RRGGBB` hex colours reflected immediately on the 3D garment.
+- **Lighting, Camera, and Turntable Controls:** Switch between **Studio** and **Cinematic** lighting modes, jump to surface camera presets, and configure turntable rotation (**Off**, **Slow**, **Normal**, **Fast**).
+- **Physical Print Dimensions and Reference Positioning:** View and edit print dimensions in centimetres (`ROUND_HALF_UP`) and garment reference offsets (below front/back collar or sleeve shoulder seam).
+- **DPI and Printable-Area Validation:** Compute unrounded minimum-axis effective DPI, flag provisional low-resolution warnings (`< 150 DPI`), calculate exact rotated out-of-bounds percentage via Sutherland-Hodgman clipping, and cross-check via `POST /api/v1/projects/{project_id}/validate`.
+- **Project Persistence and Soft Archival:** Create draft projects, save all four independent surface placements atomically (`PUT /api/v1/projects/{project_id}`), reload saved projects, and soft-archive projects non-destructively (`DELETE /api/v1/projects/{project_id}`).
+- **Undo and Redo:** Reversible editing history with single-gesture grouping across drag, resize, and rotation interactions.
+
+### Planned (Upcoming Milestones)
+- **AI-Powered Background Removal (`rembg`):** Generate transparent PNG outputs while preserving original uploads, with preview and explicit Accept/Reject controls.
+- **AI-Powered Image Resolution Enhancement (Real-ESRGAN):** Upscale low-resolution artwork while preserving original uploads and alpha transparency, with before/after comparison, Accept/Reject controls, and recalculated effective DPI. *Upscaling increases pixel resolution only and does not guarantee recovery of lost original image detail or print quality.*
 - **Design Export:** Export customized garment designs *(formats and rendering strategy provisional pending evaluation)*.
 - **Quotation Requests:** Submit customer quotation requests capturing an immutable backend snapshot of the submitted design *(provisionally allowing plain blank-garment quotations pending stakeholder confirmation)*.
 
@@ -29,15 +32,15 @@ This prototype is inspired by [https://kwoh.space/mockup](https://kwoh.space/moc
 
 ## Technology Stack
 
-| Area | Proposed Technologies |
+| Area | Technologies |
 | :--- | :--- |
-| **Frontend** | React, TypeScript, Vite, Tailwind CSS, Three.js, React Three Fiber, Zustand |
-| **Backend** | Python, FastAPI |
-| **Database & Storage** | PostgreSQL, SQLAlchemy, Alembic, backend-managed file storage |
-| **Image Processing & AI** | Pillow, OpenCV, `rembg` *(proposed)*, Real-ESRGAN *(proposed)* |
-| **Development Tools** | Git, npm, project-local Python virtual environment (`.venv`) |
+| **Frontend** | React, TypeScript, Vite, Tailwind CSS v4, Three.js, React Three Fiber, Zustand, `oxlint`, Node `node --test` |
+| **Backend** | Python `3.12.16`, FastAPI `0.166.0`, Uvicorn `0.56.0`, Pydantic `2.14.4`, `pydantic-settings` `2.16.4`, `unittest` |
+| **Database & Storage** | PostgreSQL `18.7` (isolated Conda prefix), SQLAlchemy `2.1.10`, `psycopg[binary]` `3.3.10`, Alembic `1.20.1`, backend-managed file storage |
+| **Image Processing & AI** | Pillow `13.0.0`, `opencv-python-headless` `5.1.0.95`, NumPy `2.5.5`, `rembg` *(pending)*, Real-ESRGAN *(pending)* |
+| **Development Tools** | Git, npm, project-local Python virtual environment (`backend/.venv`) |
 
-> **Feasibility Notice:** `rembg` and Real-ESRGAN are proposed AI technologies pending compatibility and hardware feasibility testing. Candidate testing and linting tools documented in [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md) remain pending approval and have not been installed.
+> **AI Feasibility Notice:** `rembg` and Real-ESRGAN are planned AI technologies that have not been installed yet and remain subject to compatibility and hardware verification in the next milestone.
 
 ---
 
@@ -55,23 +58,51 @@ For component diagrams, data flows, and architectural decisions, see [System Arc
 
 ## Repository Structure
 
-### Current Repository Contents
-
 ```text
 tshirt-mockup-studio/
 ├── .gitignore
 ├── README.md
-├── backend/                    # Empty directory reserved for the FastAPI backend
-├── docs/
-│   ├── API.md
-│   ├── ARCHITECTURE.md
-│   ├── DATABASE.md
-│   ├── DEVELOPMENT_RULES.md
-│   └── SRS.md
-└── frontend/                   # Empty directory reserved for the React/Vite frontend
+├── backend/
+│   ├── .env.example
+│   ├── alembic.ini
+│   ├── alembic/                # Alembic migration scripts (5-table core schema)
+│   ├── app/
+│   │   ├── api/                # REST routes (health, garments, projects, artworks)
+│   │   ├── core/               # Typed pydantic-settings config & unified error handling
+│   │   ├── db/                 # SQLAlchemy engine, sessions, idempotent garment seed
+│   │   ├── models/             # ORM models (garments, projects, artworks, surface_designs, quote_requests)
+│   │   ├── schemas/            # Pydantic request/response contracts
+│   │   └── services/           # FileStorage, ImageProcessing, Garment, Project, Artwork, PrintValidation
+│   ├── requirements.in
+│   ├── requirements.txt
+│   └── tests/                  # Isolated unittest integration & regression suite
+├── docs/                       # Approved v1.0 SRS, Architecture, Database, API & Development Rules
+└── frontend/
+    ├── .env.example
+    ├── index.html
+    ├── package.json
+    ├── src/
+    │   ├── components/         # Header, GarmentViewer, DesignEditor, controls, ProjectsModal
+    │   ├── services/           # Typed API client & draft/upload/save workflow orchestration
+    │   ├── store/              # Production Zustand useDesignStore (4 slices + undo/redo)
+    │   ├── types/              # Shared API & canonical design state types
+    │   └── utils/              # Procedural 3D T-shirt geometry & print-validation engine
+    └── tests/                  # Automated frontend studio unit tests (node --test)
 ```
 
-The tree above shows existing project files and directories only, excluding internal Git metadata such as `.git/`. Proposed future application structures for `frontend/` and `backend/` are documented as a blueprint in [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md) and have not been created yet.
+Runtime directories (`backend/.venv/`, `backend/runtime/`, `backend/pgdata/`, `backend/storage/`, `backend/backups/`, `backend/.env`, `frontend/node_modules/`, `frontend/dist/`) remain excluded from Git.
+
+---
+
+## Garment Asset Provenance and Provisional Calibration Assumptions
+
+- **3D Garment Asset Source & License:** The short-sleeve crew-neck T-shirt model is an **original procedural 3D asset** authored directly in-project in `frontend/src/utils/tshirtGeometry.ts` using Three.js `BufferGeometry` (`model_url: procedural://classic-crewneck-tshirt-m-v1`). No proprietary or external third-party meshes or textures were copied from the reference website or external repositories.
+- **Four-Surface UV Architecture:** Four dedicated, non-overlapping surface-conforming UV print meshes (`front`, `back`, `left_sleeve`, `right_sleeve`) map `CanvasTexture` layers onto the garment with transparent alpha compositing and upright left-to-right orientation on every viewing face.
+- **Provisional Size M Calibration (Unverified for Manufacturing):** The seeded `Classic Crew-Neck T-Shirt` (`size: "M"`, `calibration_version: 1`, `calibration_status: "provisional"`) in `backend/app/db/seed.py` uses clearly labeled **provisional prototype measurements** for interactive visualization and validation testing only — **not verified manufacturing specs**:
+  - **Front:** `30.0 × 40.0 cm` printable box, reference `7.0 cm` below front collar, centered horizontally (`0.0 cm`).
+  - **Back:** `30.0 × 40.0 cm` printable box, reference `5.0 cm` below back collar, centered horizontally (`0.0 cm`).
+  - **Left & Right Sleeves:** `10.0 × 10.0 cm` printable box, reference `6.0 cm` below shoulder seam, centered on outer sleeve (`0.0 cm`).
+  - **Print Quality Thresholds:** Provisional `150.0 DPI` minimum-axis low-resolution threshold (evaluated on unrounded DPI), `ROUND_HALF_UP` physical measurement normalization (`[0.01, 999999.99]` cm), and exact Sutherland-Hodgman rotated bounding-box out-of-bounds percentage. Transparent-pixel bounding-box trimming remains deferred.
 
 ---
 
@@ -89,14 +120,15 @@ All core design specifications are currently at **Version 1.0**:
 
 ## Development Status
 
-- **Current Phase:** Task 19 completed on `main` — File Storage, Image Processing, Core Project and Artwork Upload APIs, complete `GET /api/v1/health` readiness, unified error handling, local CORS, and frontend–backend connectivity verified.
+- **Current Phase:** Task 20 completed on `main` — Core 2D/3D T-Shirt Customization Studio implemented and verified end-to-end with PostgreSQL, FastAPI, Three.js / React Three Fiber, Zustand, and live browser testing.
 - **Implemented Foundations:**
   - Version 1.0 project specifications: [Software Requirements Specification](docs/SRS.md), [System Architecture](docs/ARCHITECTURE.md), [Database Design](docs/DATABASE.md), [REST API Specification](docs/API.md), and [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md).
-  - Frontend foundation in `frontend/` (React, TypeScript, Vite, Tailwind CSS v4, Three.js / React Three Fiber, Zustand verification slice, and typed `apiClient` health connectivity verification).
-  - Backend foundation in `backend/` (Python `3.12.16`, FastAPI `0.166.0`, typed `pydantic-settings` config, explicit loopback CORS, unified `{ "error": { "code", "message", "details" } }` exception handlers, synchronous SQLAlchemy `2.1.10` + `psycopg[binary]` `3.3.10`, all five approved core ORM models, Alembic `1.20.1` initial migration, isolated project-local PostgreSQL `18.7`, `FileStorageService`, `ImageProcessingService` with Pillow/OpenCV headless/NumPy, full `GET /api/v1/health` readiness, core `POST/GET /api/v1/projects`, and artwork upload/retrieval endpoints).
+  - Backend (`backend/`): Python `3.12.16`, FastAPI `0.166.0`, typed `pydantic-settings`, explicit loopback CORS, unified error envelope, isolated project-local PostgreSQL `18.7`, SQLAlchemy `2.1.10`, Alembic `1.20.1` five-table schema, idempotent provisional size M garment seed, `FileStorageService`, `ImageProcessingService`, full `GET /api/v1/health` readiness, garment catalog endpoints (`GET /api/v1/garments`, `GET /api/v1/garments/{id}`), full project CRUD/save/soft-archive endpoints (`POST/GET/PUT/DELETE /api/v1/projects`), `POST /api/v1/projects/{id}/validate`, and artwork upload/retrieval endpoints.
+  - Frontend (`frontend/`): Desktop-first responsive 2D/3D studio with original procedural 4-surface 3D T-shirt (`GarmentViewer`), interactive 2D `DesignEditor`, production `useDesignStore` (4 slices, undo/redo, async upload correlation), colour customization, lighting/turntable/camera controls, real-time DPI/bounds validation + server verification, and Save/Load/Archive project management.
 - **Pending Milestones:**
-  - Approved 3D T-shirt model & size M physical garment calibration seeding (development `garments` table intentionally left unseeded until approved calibration data exists).
-  - Core customization studio UI (2D canvas editor, 3D garment viewer, surface management, project save/archive, print validation, quotation requests), AI compatibility testing (`rembg`, Real-ESRGAN), and mandatory pre-exposure authentication/authorization (`NFR-S5`).
+  - AI artwork preparation (`rembg` background removal, Real-ESRGAN upscaling, preview + Accept/Reject lineage).
+  - Quotation request submission (`POST /api/v1/projects/{id}/quotes`) and finalized design export workflow.
+  - Mandatory pre-exposure authentication and authorization (`NFR-S5`).
 
 ---
 
@@ -165,9 +197,17 @@ Alembic reads `DATABASE_MIGRATION_URL` (for `tshirt_studio_dev`) or `TEST_DATABA
   backend/.venv/bin/alembic -c backend/alembic.ini -x target=test upgrade head
   ```
 
-### 5. Start FastAPI and Frontend (API Connectivity)
+### 5. Seed Provisional Garment Catalog
 
-1. Ensure PostgreSQL is running and the storage root directory exists (`mkdir -p backend/storage/{originals,background_removed,enhanced,tmp}`).
+Populate the provisional size M `Classic Crew-Neck T-Shirt` record into `tshirt_studio_dev` (repeatable and idempotent; existing referenced calibration records are never overwritten):
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python -s -m app.db.seed
+```
+
+### 6. Start FastAPI and Frontend Studio
+
+1. Ensure PostgreSQL is running, migrations are applied, the garment catalog is seeded, and the storage root directory exists (`mkdir -p backend/storage/{originals,background_removed,enhanced,tmp}`).
 2. **Start FastAPI (loopback-only `127.0.0.1:8000`):**
    ```bash
    backend/.venv/bin/python -s -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
@@ -176,25 +216,33 @@ Alembic reads `DATABASE_MIGRATION_URL` (for `tshirt_studio_dev`) or `TEST_DATABA
    ```bash
    curl http://127.0.0.1:8000/api/v1/health
    ```
-3. **Start Vite Frontend (loopback-only `127.0.0.1:5173`):**
+3. **Start Vite Frontend Studio (loopback-only `127.0.0.1:5173`):**
    ```bash
    npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
    ```
-   Allowed local CORS origins are configured explicitly via `CORS_ALLOWED_ORIGINS` (`http://localhost:5173,http://127.0.0.1:5173`; wildcard `*` is rejected).
+   Open `http://127.0.0.1:5173/` in a browser. Allowed local CORS origins are configured explicitly via `CORS_ALLOWED_ORIGINS` (`http://localhost:5173,http://127.0.0.1:5173`; wildcard `*` is rejected).
 
-### 6. Run Automated Tests and Frontend Checks
+#### Basic Studio Usage
+1. Pick a garment colour swatch or custom hex colour in **Garment Colour**.
+2. Choose **Front**, **Back**, **Left Sleeve**, or **Right Sleeve** in **Garment Surface** and upload a static PNG, JPEG, or WebP artwork (a draft project is automatically created on first upload).
+3. Drag, corner-resize, rotate, lock aspect ratio or placement, and inspect physical dimensions (`cm`), collar/shoulder reference offsets, effective DPI, and out-of-bounds percentage in the right sidebar (use **Verify API** to cross-check against the backend validator).
+4. Orbit/zoom the 3D garment, toggle **Studio**/**Cinematic** lighting, **Turntable** speed, and camera presets, and use **Undo**/**Redo** in the header.
+5. Enter a project name and click **Save Project** to persist all four surfaces atomically; open **Projects** to reload or soft-archive saved projects.
+
+### 7. Run Automated Tests and Frontend Checks
 
 - **Backend integration & regression tests** (ensure PostgreSQL is running; strictly targets `tshirt_studio_test` and temporary storage directories — never `tshirt_studio_dev`):
   ```bash
   PYTHONPATH=backend backend/.venv/bin/python -s -m unittest discover -s backend/tests -v
   ```
-- **Frontend lint, TypeScript type-check, and production build:**
+- **Frontend lint, unit tests, TypeScript type-check, and production build:**
   ```bash
   npm --prefix frontend run lint
+  npm --prefix frontend test
   npm --prefix frontend run build
   ```
 
-### 7. Back Up and Restore the Database
+### 8. Back Up and Restore the Database
 
 Create compressed logical backups inside the gitignored `backend/backups/` directory (prompting interactively for the migrator password via `-W` so credentials stay out of shell history):
 
@@ -227,5 +275,6 @@ For full AI-assisted workflow gates, coding standards, testing expectations, and
 - **Isolated Local Development Initially:** Early development targets an isolated, single-user local environment bound strictly to loopback interfaces (`127.0.0.1` / `localhost`).
 - **Mandatory Authorization Gate Before Shared Deployment:** Server-side authentication and authorization are required before exposing the application to other users or networks. UUIDs, CORS headers, and frontend checks are not authorization mechanisms.
 - **AI Compatibility and Quality Limitations:** `rembg` and Real-ESRGAN require compatibility and hardware verification. AI upscaling increases pixel resolution but does not guarantee recovery of lost original detail or print quality.
-- **Pending Physical Garment Calibration:** Exact size M printable-area dimensions, garment reference coordinates, low-resolution DPI thresholds, and transparent-pixel out-of-bounds rules remain unresolved pending 3D model calibration.
+- **Provisional Garment Calibration & Procedural Prototype Mesh:** The current procedural 3D crew-neck T-shirt (`frontend/src/utils/tshirtGeometry.ts`) and seeded size M calibration (`30×40 cm` torso, `10×10 cm` sleeves, `150 DPI` warning threshold) are provisional prototype approximations and are **not verified for commercial garment manufacturing**. Replacing the procedural mesh later with a calibrated glTF/GLB asset will require re-verifying UV correspondence and calibration versioning.
+- **Bundle & Rendering Notes:** The frontend production build currently ships Three.js in a single bundle (`~1.2 MB` raw / `~335 KB` gzip) without route/chunk splitting yet; procedural geometry uses simple ribbed/cuff approximations rather than high-poly cloth simulation.
 - **Provisional Export & Deferred Contracts:** Export formats, 3D export rendering strategy, asynchronous export artifact delivery, backend `Idempotency-Key` persistence/retention (required before duplicate-submission protection can be considered implemented and verified), and stakeholder confirmation of provisional blank-garment quotation eligibility remain open pending technical evaluation and review.

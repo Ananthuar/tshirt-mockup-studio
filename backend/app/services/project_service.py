@@ -9,13 +9,14 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.errors import AppError
-from app.models import Artwork, Garment, Project
+from app.models import Artwork, Garment, Project, SurfaceDesign
 from app.schemas.artwork import ArtworkMetadata, SurfaceName
 from app.schemas.project import (
     ProjectCreateRequest,
     ProjectListFilterStatus,
     ProjectListResponse,
     ProjectResponse,
+    ProjectSaveRequest,
     ProjectSummary,
     SurfacePlacementResponse,
     SurfacesMapResponse,
@@ -220,3 +221,110 @@ class ProjectManagementService:
             limit=limit,
             offset=offset,
         )
+
+    def save_project(
+        self,
+        project_id: uuid.UUID,
+        payload: ProjectSaveRequest,
+    ) -> ProjectResponse:
+        """Atomically save project fields and all four surfaces, transitioning draft -> saved."""
+        project = self._db.execute(
+            select(Project)
+            .where(Project.id == project_id)
+            .options(
+                selectinload(Project.garment),
+                selectinload(Project.surface_designs),
+                selectinload(Project.artworks),
+            )
+        ).scalar_one_or_none()
+
+        if project is None:
+            raise AppError(
+                status_code=404,
+                code="RESOURCE_NOT_FOUND",
+                message="Requested project was not found.",
+            )
+        if project.status == "archived":
+            raise AppError(
+                status_code=409,
+                code="PROJECT_ARCHIVED",
+                message="Archived projects cannot be modified.",
+            )
+
+        surfaces_input = payload.surfaces.as_dict()
+        project_artwork_ids = {art.id for art in project.artworks}
+
+        # Validate every referenced artwork belongs strictly to this project before mutating.
+        for surface in SURFACE_ORDER:
+            placement = surfaces_input[surface]
+            if placement is None:
+                continue
+            if placement.artwork_id not in project_artwork_ids:
+                other = self._db.get(Artwork, placement.artwork_id)
+                if other is not None:
+                    raise AppError(
+                        status_code=409,
+                        code="CROSS_PROJECT_ARTWORK",
+                        message="Surface placement cannot reference artwork from another project.",
+                    )
+                raise AppError(
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message="Referenced artwork was not found.",
+                )
+
+        existing_by_surface: dict[str, SurfaceDesign] = {
+            sd.surface: sd for sd in project.surface_designs
+        }
+
+        project.name = payload.name
+        project.garment_color = payload.garment_color
+        project.status = "saved"
+        project.updated_at = func.now()  # type: ignore[assignment]
+
+        for surface in SURFACE_ORDER:
+            placement = surfaces_input[surface]
+            existing_sd = existing_by_surface.get(surface)
+            if placement is None:
+                if existing_sd is not None:
+                    self._db.delete(existing_sd)
+            elif existing_sd is not None:
+                existing_sd.artwork_id = placement.artwork_id
+                existing_sd.position_x = placement.position_x
+                existing_sd.position_y = placement.position_y
+                existing_sd.width_cm = placement.width_cm
+                existing_sd.height_cm = placement.height_cm
+                existing_sd.rotation = placement.rotation
+                existing_sd.locked = placement.locked
+            else:
+                self._db.add(
+                    SurfaceDesign(
+                        project_id=project.id,
+                        artwork_id=placement.artwork_id,
+                        surface=surface,
+                        position_x=placement.position_x,
+                        position_y=placement.position_y,
+                        width_cm=placement.width_cm,
+                        height_cm=placement.height_cm,
+                        rotation=placement.rotation,
+                        locked=placement.locked,
+                    )
+                )
+
+        self._db.commit()
+        self._db.expire_all()
+        return self.get_project(project_id)
+
+    def archive_project(self, project_id: uuid.UUID) -> None:
+        """Soft-archive a project (status='archived'), preserving artworks and calibrations."""
+        project = self._db.get(Project, project_id)
+        if project is None:
+            raise AppError(
+                status_code=404,
+                code="RESOURCE_NOT_FOUND",
+                message="Requested project was not found.",
+            )
+        if project.status != "archived":
+            project.status = "archived"
+            project.updated_at = func.now()  # type: ignore[assignment]
+            self._db.commit()

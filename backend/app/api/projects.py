@@ -1,4 +1,4 @@
-"""Core project lifecycle REST API endpoints (docs/API.md §2.3)."""
+"""Core project lifecycle and authoritative print validation API endpoints (API.md §2.3, §2.7)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,10 @@ from app.schemas.project import (
     ProjectListFilterStatus,
     ProjectListResponse,
     ProjectResponse,
+    ProjectSaveRequest,
 )
+from app.schemas.validation import ProjectValidateRequest, ProjectValidationResponse
+from app.services.print_validation_service import PrintValidationService
 from app.services.project_service import ProjectManagementService
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
@@ -55,3 +58,40 @@ def get_project(
     response.headers["Cache-Control"] = "private, no-store"
     service = ProjectManagementService(db)
     return service.get_project(project_id)
+
+
+@router.put("/{project_id}", response_model=ProjectResponse)
+def save_project(
+    project_id: uuid.UUID,
+    payload: ProjectSaveRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> ProjectResponse:
+    """Atomically save project name, garment colour, and all four garment surfaces."""
+    response.headers["Cache-Control"] = "private, no-store"
+    service = ProjectManagementService(db)
+    return service.save_project(project_id, payload)
+
+
+@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def archive_project(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Soft-archive a project (idempotent 204 No Content; preserves artworks and calibrations)."""
+    service = ProjectManagementService(db)
+    service.archive_project(project_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{project_id}/validate", response_model=ProjectValidationResponse)
+def validate_project(
+    project_id: uuid.UUID,
+    response: Response,
+    payload: ProjectValidateRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+) -> ProjectValidationResponse:
+    """Authoritatively validate persisted or unsaved project placements without modifying DB."""
+    response.headers["Cache-Control"] = "private, no-store"
+    service = PrintValidationService(db)
+    return service.validate_project(project_id, payload)

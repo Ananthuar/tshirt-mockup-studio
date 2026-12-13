@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.artworks import router as artworks_router
+from app.api.garments import router as garments_router
 from app.api.health import router as health_router
 from app.api.projects import router as projects_router
 from app.core.config import Settings, get_settings
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(application)
 
     application.include_router(health_router, prefix="/api/v1")
+    application.include_router(garments_router, prefix="/api/v1")
     application.include_router(projects_router, prefix="/api/v1")
     application.include_router(artworks_router, prefix="/api/v1")
     return application
