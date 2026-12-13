@@ -104,7 +104,12 @@ class ProjectManagementService:
             updated_at=project.updated_at,
         )
 
-    def create_draft_project(self, payload: ProjectCreateRequest) -> ProjectResponse:
+    def create_draft_project(
+        self,
+        payload: ProjectCreateRequest,
+        *,
+        commit: bool = True,
+    ) -> ProjectResponse:
         """Create a new project initialized with status='draft' referencing an existing garment."""
         if payload.garment_id is not None:
             garment = self._db.get(Garment, payload.garment_id)
@@ -137,7 +142,10 @@ class ProjectManagementService:
             status="draft",
         )
         self._db.add(project)
-        self._db.commit()
+        if commit:
+            self._db.commit()
+        else:
+            self._db.flush()
         self._db.refresh(project)
 
         loaded = self._db.execute(

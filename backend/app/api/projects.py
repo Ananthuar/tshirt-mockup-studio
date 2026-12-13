@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Body, Depends, Query, Response, status
+from fastapi import APIRouter, Body, Depends, Header, Query, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -16,6 +17,7 @@ from app.schemas.project import (
     ProjectSaveRequest,
 )
 from app.schemas.validation import ProjectValidateRequest, ProjectValidationResponse
+from app.services.idempotency_service import IdempotencyService, build_scope_key
 from app.services.print_validation_service import PrintValidationService
 from app.services.project_service import ProjectManagementService
 
@@ -24,14 +26,31 @@ router = APIRouter(prefix="/projects", tags=["Projects"])
 
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
 def create_project(
-    response: Response,
     payload: ProjectCreateRequest = Body(default_factory=ProjectCreateRequest),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     db: Session = Depends(get_db),
-) -> ProjectResponse:
-    """Create a new backend draft project."""
-    response.headers["Cache-Control"] = "private, no-store"
-    service = ProjectManagementService(db)
-    return service.create_draft_project(payload)
+) -> JSONResponse:
+    """Create a new backend draft project (supporting optional durable Idempotency-Key)."""
+    project_service = ProjectManagementService(db)
+    idem_service = IdempotencyService(db)
+    scope_key = build_scope_key(method="POST", route_key="/api/v1/projects")
+
+    def _create() -> dict:
+        created = project_service.create_draft_project(payload, commit=False)
+        return created.model_dump(mode="json")
+
+    status_code, body, _replayed = idem_service.run(
+        scope_key=scope_key,
+        raw_idempotency_key=idempotency_key,
+        canonical_payload=payload.model_dump(mode="json"),
+        status_code=status.HTTP_201_CREATED,
+        execute_fn=_create,
+    )
+    return JSONResponse(
+        content=body,
+        status_code=status_code,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("", response_model=ProjectListResponse)

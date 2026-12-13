@@ -5,10 +5,13 @@ import type {
   GarmentListResponse,
   GarmentRecord,
   HealthResponse,
+  ProjectExportRequestDto,
   ProjectListResponseDto,
   ProjectResponseDto,
   ProjectSaveRequestDto,
   ProjectValidationResponseDto,
+  QuoteCreateRequestDto,
+  QuoteResponseDto,
   RemoveBackgroundResponseDto,
   SurfaceName,
   SurfacesMapInputDto,
@@ -178,6 +181,7 @@ export async function createDraftProject(params: {
   garmentId?: string
   name?: string
   garmentColor?: string
+  idempotencyKey?: string
 }): Promise<ProjectResponseDto> {
   const body: Record<string, string> = {}
   if (params.garmentId) {
@@ -189,9 +193,13 @@ export async function createDraftProject(params: {
   if (params.garmentColor) {
     body.garment_color = params.garmentColor
   }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (params.idempotencyKey) {
+    headers['Idempotency-Key'] = params.idempotencyKey
+  }
   return requestJson<ProjectResponseDto>('/projects', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   })
 }
@@ -353,4 +361,98 @@ export async function upscaleArtwork(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
+}
+
+export async function submitProjectQuote(
+  projectId: string,
+  payload: QuoteCreateRequestDto,
+  idempotencyKey?: string,
+): Promise<QuoteResponseDto> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey
+  }
+  return requestJson<QuoteResponseDto>(`/projects/${projectId}/quotes`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchQuote(quoteId: string): Promise<QuoteResponseDto> {
+  return requestJson<QuoteResponseDto>(`/quotes/${quoteId}`, { method: 'GET' })
+}
+
+function extractFilenameFromDisposition(
+  headerValue: string | null,
+  fallback: string,
+): string {
+  if (!headerValue) {
+    return fallback
+  }
+  const utf8Match = /filename\*=UTF-8''([^;\s]+)/i.exec(headerValue)
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1])
+    } catch {
+      return fallback
+    }
+  }
+  const quotedMatch = /filename="([^"]+)"/i.exec(headerValue)
+  if (quotedMatch && quotedMatch[1]) {
+    return quotedMatch[1]
+  }
+  const bareMatch = /filename=([^;\s]+)/i.exec(headerValue)
+  if (bareMatch && bareMatch[1]) {
+    return bareMatch[1]
+  }
+  return fallback
+}
+
+export async function exportProjectDesign(
+  projectId: string,
+  payload: ProjectExportRequestDto,
+): Promise<{ blob: Blob; filename: string; mediaType: string }> {
+  const url = `${getApiBaseUrl()}/projects/${projectId}/export`
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: '*/*',
+    },
+    body: JSON.stringify(payload),
+  })
+
+  if (!response.ok) {
+    const parsed = await parseJsonSafe(response)
+    if (isApiErrorEnvelope(parsed)) {
+      throw new ApiClientError(
+        parsed.error.message,
+        response.status,
+        parsed.error.code,
+        parsed.error.details ?? [],
+      )
+    }
+    throw new ApiClientError(
+      `Export request failed with HTTP ${response.status}.`,
+      response.status,
+      'HTTP_ERROR',
+    )
+  }
+
+  const fallbackName =
+    payload.export_options.format === 'mockup_sheet_png'
+      ? `tshirt-design-${projectId.slice(0, 8)}-visual-mockup.png`
+      : `tshirt-design-${projectId.slice(0, 8)}-print-pack-${payload.export_options.dpi}dpi.zip`
+  const filename = extractFilenameFromDisposition(
+    response.headers.get('Content-Disposition'),
+    fallbackName,
+  )
+  const mediaType =
+    response.headers.get('Content-Type') ??
+    (payload.export_options.format === 'mockup_sheet_png'
+      ? 'image/png'
+      : 'application/zip')
+  const blob = await response.blob()
+  return { blob, filename, mediaType }
 }

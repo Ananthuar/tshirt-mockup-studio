@@ -6,8 +6,11 @@
  */
 
 import type {
+  ExportDpi,
+  ExportFormat,
   ProjectResponseDto,
   ProjectValidationResponseDto,
+  QuoteResponseDto,
   SurfaceName,
   UpscaleScale,
 } from '../types/api.ts'
@@ -17,11 +20,13 @@ import {
   ApiClientError,
   archiveProject,
   createDraftProject,
+  exportProjectDesign,
   fetchProject,
   fetchSavedProjects,
   removeArtworkBackground,
   saveProject,
   serializeSurfacesToApi,
+  submitProjectQuote,
   uploadProjectArtwork,
   upscaleArtwork,
   validateProjectOnServer,
@@ -56,6 +61,7 @@ export async function ensureBackendDraftProject(): Promise<string> {
       garmentId: state.garment?.id,
       name: state.projectName.trim() || 'Untitled Project',
       garmentColor: state.garmentColor,
+      idempotencyKey: `draft-${createOperationId()}`,
     })
     useDesignStore.getState().attachDraftProject(created)
     return created.id
@@ -313,5 +319,80 @@ export async function runImageEnhancementForSurface(
         : 'Image enhancement failed due to a network or server error. Please retry.'
     useDesignStore.getState().failSurfaceAIOperation(context, message)
     return false
+  }
+}
+
+export function createClientIdempotencyKey(prefix = 'idem'): string {
+  return `${prefix}-${createOperationId()}`
+}
+
+/**
+ * Submit a customer quotation request for the live current design (including unsaved edits)
+ * without implicitly saving or mutating the backend project or surface_designs.
+ */
+export async function submitQuoteForCurrentDesign(params: {
+  customerName: string
+  email: string
+  quantity: number
+  notes: string | null
+  idempotencyKey: string
+}): Promise<QuoteResponseDto> {
+  const projectId = await ensureBackendDraftProject()
+  const { garmentColor, surfaces } = useDesignStore.getState()
+  return submitProjectQuote(
+    projectId,
+    {
+      customer_name: params.customerName,
+      email: params.email,
+      quantity: params.quantity,
+      notes: params.notes,
+      design: {
+        garment_color: garmentColor,
+        surfaces: serializeSurfacesToApi(surfaces),
+      },
+    },
+    params.idempotencyKey,
+  )
+}
+
+/**
+ * Export the current live design snapshot (without mutating persisted project state)
+ * and trigger an immediate browser file download with safe object URL disposal.
+ */
+export async function exportCurrentDesign(options: {
+  format: ExportFormat
+  dpi: ExportDpi
+}): Promise<{ filename: string; byteSize: number; mediaType: string }> {
+  const projectId = await ensureBackendDraftProject()
+  const { garmentColor, surfaces } = useDesignStore.getState()
+  const result = await exportProjectDesign(projectId, {
+    design: {
+      garment_color: garmentColor,
+      surfaces: serializeSurfacesToApi(surfaces),
+    },
+    export_options: {
+      format: options.format,
+      dpi: options.dpi,
+    },
+  })
+
+  if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
+    const objectUrl = URL.createObjectURL(result.blob)
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = result.filename
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.setTimeout(() => {
+      URL.revokeObjectURL(objectUrl)
+    }, 1000)
+  }
+
+  return {
+    filename: result.filename,
+    byteSize: result.blob.size,
+    mediaType: result.mediaType,
   }
 }

@@ -18,9 +18,12 @@ interface ProjectsModalProps {
 export default function ProjectsModal({ onClose }: ProjectsModalProps) {
   const savedProjects = useDesignStore((s) => s.savedProjects)
   const activeProjectId = useDesignStore((s) => s.projectId)
+  const hasUnsavedChanges = useDesignStore((s) => s.hasUnsavedChanges)
 
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [pendingLoadId, setPendingLoadId] = useState<string | null>(null)
+  const [archiveNotice, setArchiveNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -46,8 +49,9 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
     }
   }, [])
 
-  const handleLoad = async (projectId: string) => {
+  const executeLoad = async (projectId: string) => {
     setBusyId(projectId)
+    setPendingLoadId(null)
     setError(null)
     try {
       await loadSavedProject(projectId)
@@ -61,11 +65,23 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
     }
   }
 
-  const handleArchive = async (projectId: string) => {
+  const handleLoad = (projectId: string) => {
+    if (hasUnsavedChanges) {
+      setPendingLoadId(projectId)
+      return
+    }
+    void executeLoad(projectId)
+  }
+
+  const handleArchive = async (projectId: string, projectName: string) => {
     setBusyId(projectId)
     setError(null)
+    setArchiveNotice(null)
     try {
       await archiveSavedProject(projectId)
+      setArchiveNotice(
+        `"${projectName}" was soft-archived and removed from active listings. Original uploads, AI variants, and submitted quotation snapshots remain preserved.`,
+      )
     } catch (err: unknown) {
       setError(
         err instanceof ApiClientError ? err.message : 'Unable to archive project.',
@@ -108,6 +124,45 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
             <p className="mb-3 rounded-lg border border-rose-500/40 bg-rose-950/50 p-2.5 text-xs text-rose-200">
               {error}
             </p>
+          )}
+
+          {archiveNotice && (
+            <p
+              data-testid="projects-archive-notice"
+              className="mb-3 rounded-lg border border-emerald-500/40 bg-emerald-950/35 p-2.5 text-xs text-emerald-200"
+            >
+              {archiveNotice}
+            </p>
+          )}
+
+          {pendingLoadId && (
+            <div
+              data-testid="confirm-load-unsaved-banner"
+              role="alert"
+              className="mb-3 flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-950/50 p-3 text-xs text-amber-200"
+            >
+              <p>
+                You have unsaved edits in your active studio. Loading this project will discard
+                unsaved changes and reset undo history.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingLoadId(null)}
+                  className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  data-testid="confirm-load-unsaved"
+                  onClick={() => void executeLoad(pendingLoadId)}
+                  className="cursor-pointer rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
+                >
+                  Discard &amp; Load Project
+                </button>
+              </div>
+            </div>
           )}
 
           {loading ? (
@@ -153,7 +208,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                         type="button"
                         data-testid={`load-project-${proj.id}`}
                         disabled={isBusy}
-                        onClick={() => void handleLoad(proj.id)}
+                        onClick={() => handleLoad(proj.id)}
                         className="cursor-pointer rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
                       >
                         Load
@@ -162,7 +217,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                         type="button"
                         data-testid={`archive-project-${proj.id}`}
                         disabled={isBusy}
-                        onClick={() => void handleArchive(proj.id)}
+                        onClick={() => void handleArchive(proj.id, proj.name)}
                         className="cursor-pointer rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-rose-300 hover:border-rose-400/50 hover:bg-rose-950/40 disabled:opacity-50"
                       >
                         Archive

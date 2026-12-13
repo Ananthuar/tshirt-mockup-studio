@@ -81,6 +81,11 @@ class Settings(BaseSettings):
     ai_max_output_pixels: int = Field(default=25_000_000, ge=4096, le=64_000_000)
     ai_max_output_bytes: int = Field(default=30 * 1024 * 1024, ge=4096, le=100 * 1024 * 1024)
 
+    # Durable idempotency retention and bounded design export resource caps
+    idempotency_ttl_hours: int = Field(default=24, ge=1, le=720)
+    export_max_surface_pixels: int = Field(default=25_000_000, ge=65_536, le=64_000_000)
+    export_max_total_bytes: int = Field(default=50 * 1024 * 1024, ge=65_536, le=200 * 1024 * 1024)
+
     # Explicit loopback frontend CORS origins (comma-separated; wildcard '*' is rejected)
     cors_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 

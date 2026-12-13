@@ -4,6 +4,7 @@ import ArtworkUploader from './components/ArtworkUploader.tsx'
 import BackgroundRemover from './components/BackgroundRemover.tsx'
 import ColorPicker from './components/ColorPicker.tsx'
 import DesignEditor from './components/DesignEditor.tsx'
+import ExportModal from './components/ExportModal.tsx'
 import GarmentViewer from './components/GarmentViewer.tsx'
 import Header from './components/Header.tsx'
 import ImageEnhancer from './components/ImageEnhancer.tsx'
@@ -11,6 +12,7 @@ import PreviewControls from './components/PreviewControls.tsx'
 import PrintControls from './components/PrintControls.tsx'
 import ProjectsModal from './components/ProjectsModal.tsx'
 import QualityIndicator from './components/QualityIndicator.tsx'
+import QuoteModal from './components/QuoteModal.tsx'
 import SurfaceSelector from './components/SurfaceSelector.tsx'
 import {
   ApiClientError,
@@ -26,6 +28,8 @@ export default function App() {
   const [backendReady, setBackendReady] = useState<boolean | null>(null)
   const [bootstrapWarning, setBootstrapWarning] = useState<string | null>(null)
   const [projectsModalOpen, setProjectsModalOpen] = useState(false)
+  const [exportModalOpen, setExportModalOpen] = useState(false)
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -72,6 +76,8 @@ export default function App() {
       <Header
         backendReady={backendReady}
         onOpenProjectsModal={() => setProjectsModalOpen(true)}
+        onOpenExportModal={() => setExportModalOpen(true)}
+        onOpenQuoteModal={() => setQuoteModalOpen(true)}
       />
 
       {bootstrapWarning && (
@@ -126,6 +132,12 @@ export default function App() {
 
       {projectsModalOpen && (
         <ProjectsModal onClose={() => setProjectsModalOpen(false)} />
+      )}
+      {exportModalOpen && (
+        <ExportModal onClose={() => setExportModalOpen(false)} />
+      )}
+      {quoteModalOpen && (
+        <QuoteModal onClose={() => setQuoteModalOpen(false)} />
       )}
       <AIPreviewModal />
     </div>

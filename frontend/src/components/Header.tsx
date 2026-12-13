@@ -2,18 +2,22 @@
  * Studio application header with project naming, undo/redo, save/load, and backend health badge.
  */
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useDesignStore } from '../store/useDesignStore.ts'
 import { saveActiveProject } from '../services/projectWorkflow.ts'
 
 interface HeaderProps {
   backendReady: boolean | null
   onOpenProjectsModal: () => void
+  onOpenExportModal: () => void
+  onOpenQuoteModal: () => void
 }
 
 export default function Header({
   backendReady,
   onOpenProjectsModal,
+  onOpenExportModal,
+  onOpenQuoteModal,
 }: HeaderProps) {
   const projectName = useDesignStore((s) => s.projectName)
   const projectStatus = useDesignStore((s) => s.projectStatus)
@@ -26,6 +30,16 @@ export default function Header({
   const resetToNewProject = useDesignStore((s) => s.resetToNewProject)
   const undo = useDesignStore((s) => s.undo)
   const redo = useDesignStore((s) => s.redo)
+
+  const [confirmingNew, setConfirmingNew] = useState(false)
+
+  const handleNewProjectClick = () => {
+    if (hasUnsavedChanges) {
+      setConfirmingNew(true)
+      return
+    }
+    resetToNewProject()
+  }
 
   // Standard keyboard shortcuts: Ctrl/Cmd+Z for undo, Ctrl/Cmd+Shift+Z or Ctrl+Y for redo.
   useEffect(() => {
@@ -167,7 +181,7 @@ export default function Header({
         <button
           type="button"
           data-testid="new-project-button"
-          onClick={resetToNewProject}
+          onClick={handleNewProjectClick}
           className="cursor-pointer rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
         >
           New
@@ -187,11 +201,62 @@ export default function Header({
           data-testid="save-project-button"
           disabled={saveStatus === 'saving'}
           onClick={() => void saveActiveProject()}
-          className="cursor-pointer rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+          className="cursor-pointer rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {saveStatus === 'saving' ? 'Saving…' : 'Save Project'}
         </button>
+
+        <div className="h-5 w-px bg-slate-800" />
+
+        <button
+          type="button"
+          data-testid="open-export-button"
+          onClick={onOpenExportModal}
+          className="cursor-pointer rounded-md border border-sky-500/50 bg-sky-600/20 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-600/35"
+        >
+          Export
+        </button>
+
+        <button
+          type="button"
+          data-testid="open-quote-button"
+          onClick={onOpenQuoteModal}
+          className="cursor-pointer rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow transition hover:bg-indigo-500"
+        >
+          Get Quote
+        </button>
       </div>
+
+      {confirmingNew && (
+        <div
+          data-testid="confirm-new-unsaved-banner"
+          role="alert"
+          className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-2 text-xs text-amber-200"
+        >
+          <span>You have unsaved changes. Start a new blank project and discard unsaved edits?</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="cancel-discard-changes"
+              onClick={() => setConfirmingNew(false)}
+              className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+            >
+              Keep Editing
+            </button>
+            <button
+              type="button"
+              data-testid="confirm-discard-changes"
+              onClick={() => {
+                setConfirmingNew(false)
+                resetToNewProject()
+              }}
+              className="cursor-pointer rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
+            >
+              Discard &amp; Start New
+            </button>
+          </div>
+        </div>
+      )}
     </header>
   )
 }

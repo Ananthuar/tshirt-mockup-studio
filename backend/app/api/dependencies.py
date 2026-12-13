@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.db.health import check_database_connectivity
 from app.services.ai_runtime import get_ai_runtime_registry
 from app.services.background_removal_service import BackgroundRemovalService
+from app.services.design_export_service import DesignExportService
 from app.services.file_storage_service import FileStorageService
 from app.services.image_enhancement_service import ImageEnhancementService
 from app.services.image_processing_service import ImageProcessingService
@@ -60,3 +61,8 @@ def get_image_enhancement_service(
 def get_database_readiness_check() -> Callable[[], bool]:
     """Return the bounded read-only PostgreSQL connectivity probe callable."""
     return check_database_connectivity
+
+
+def get_export_settings():
+    """Return Settings for DesignExportService resource caps (overridable in tests)."""
+    return get_settings()

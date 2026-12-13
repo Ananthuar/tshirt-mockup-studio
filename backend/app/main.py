@@ -8,9 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.ai import router as ai_router
 from app.api.artworks import router as artworks_router
+from app.api.exports import router as exports_router
 from app.api.garments import router as garments_router
 from app.api.health import router as health_router
 from app.api.projects import router as projects_router
+from app.api.quotes import router as quotes_router
 from app.core.config import Settings, get_settings
 from app.core.errors import register_exception_handlers
 from app.db.session import dispose_engine
@@ -40,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Accept", "Idempotency-Key"],
+        expose_headers=["Content-Disposition"],
     )
 
     register_exception_handlers(application)
@@ -49,6 +52,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(projects_router, prefix="/api/v1")
     application.include_router(artworks_router, prefix="/api/v1")
     application.include_router(ai_router, prefix="/api/v1")
+    application.include_router(exports_router, prefix="/api/v1")
+    application.include_router(quotes_router, prefix="/api/v1")
     return application
 
 

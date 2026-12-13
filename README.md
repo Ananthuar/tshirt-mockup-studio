@@ -8,25 +8,26 @@ This prototype is inspired by [https://kwoh.space/mockup](https://kwoh.space/moc
 
 ## Features and Implementation Status
 
-> **Status Note:** Core backend persistence, image storage/validation, interactive 2D/3D T-shirt customization studio, and real CPU AI background removal (`rembg` / `u2net`) & image resolution enhancement (`Real-ESRGAN v3` via `spandrel` + CPU PyTorch) are **implemented** on `main` (through Task 21). Design export, quotation requests, and multi-user authentication remain **planned** for subsequent milestones per the approved [Software Requirements Specification](docs/SRS.md).
+> **Status Note:** All 13 approved functional requirements (`FR01`–`FR13`)—including the interactive 2D/3D studio, real CPU AI background removal and upscaling, project management with soft archival, customer quotation requests with immutable snapshots and durable `Idempotency-Key` deduplication, and calibrated print-pack / visual mockup design export—are **implemented and verified** on `main` (through Task 22). Mandatory pre-exposure authentication/authorization (`NFR-S5`) and Phase 2 asynchronous AI job queues remain deferred prior to any networked or multi-user deployment per [Software Requirements Specification](docs/SRS.md).
 
-### Implemented (Through Task 21)
-- **Interactive 3D Garment Visualization:** Orbit and zoom around an original procedural 3D short-sleeve crew-neck T-shirt model (provisional size M physical reference) using Three.js and React Three Fiber.
-- **Interactive 2D Design Editor:** Drag, corner-resize (with optional aspect-ratio lock), rotate, and lock/unlock artwork in a calibrated 2D print canvas synchronized in real time with the 3D garment preview.
-- **Independent Multi-Surface Customization:** Customize **front**, **back**, **left sleeve**, and **right sleeve** surfaces independently via dedicated UV print meshes and shared Zustand store state.
-- **Artwork Upload and Storage:** Upload static PNG, JPEG, and WebP artwork with server-side signature/pixel-limit validation, EXIF orientation measurement, true alpha-channel transparency detection, and immutable preservation of original files.
-- **AI-Powered Background Removal (`rembg` · `u2net`):** Run real CPU ONNX inference on original uploads (`POST /api/v1/artworks/{id}/remove-background`) to generate verified transparent PNG variants with before/after preview, explicit Accept/Reject controls, immutable lineage, and undo/redo support.
-- **AI-Powered Image Resolution Enhancement (`Real-ESRGAN v3` · `2×` / `4×`):** Run real tiled CPU super-resolution via `spandrel` + CPU PyTorch (`POST /api/v1/artworks/{id}/upscale`) on original or accepted `background_removed` variants while preserving alpha transparency, before/after DPI comparison at unchanged physical cm, resolution-vs-detail notice, and Accept/Reject controls.
-- **Garment Colour Customization:** Select preset fabric swatches or custom `#RRGGBB` hex colours reflected immediately on the 3D garment.
-- **Lighting, Camera, and Turntable Controls:** Switch between **Studio** and **Cinematic** lighting modes, jump to surface camera presets, and configure turntable rotation (**Off**, **Slow**, **Normal**, **Fast**).
-- **Physical Print Dimensions and Reference Positioning:** View and edit print dimensions in centimetres (`ROUND_HALF_UP`) and garment reference offsets (below front/back collar or sleeve shoulder seam).
-- **DPI and Printable-Area Validation:** Compute unrounded minimum-axis effective DPI, flag provisional low-resolution warnings (`< 150 DPI`), calculate exact rotated out-of-bounds percentage via Sutherland-Hodgman clipping, and cross-check via `POST /api/v1/projects/{project_id}/validate`.
-- **Project Persistence and Soft Archival:** Create draft projects, save all four independent surface placements atomically (`PUT /api/v1/projects/{project_id}`), reload saved projects, and soft-archive projects non-destructively (`DELETE /api/v1/projects/{project_id}`).
-- **Undo and Redo:** Reversible editing history with single-gesture grouping across drag, resize, rotation, and accepted AI variant swaps.
+### Implemented (All 13 Functional Requirements · Through Task 22)
+- **Interactive 3D Garment Visualization (`FR01`):** Orbit and zoom around an original procedural 3D short-sleeve crew-neck T-shirt model (provisional size M physical reference) using Three.js and React Three Fiber.
+- **Artwork Upload and Storage (`FR02`):** Upload static PNG, JPEG, and WebP artwork with server-side signature/pixel-limit validation, EXIF orientation measurement, true alpha-channel transparency detection, and immutable preservation of original files.
+- **Independent Multi-Surface Customization (`FR03`):** Customize **front**, **back**, **left sleeve**, and **right sleeve** surfaces independently via dedicated UV print meshes and shared Zustand store state.
+- **Interactive 2D Design Editor & Real-Time 3D Sync (`FR04`):** Drag, corner-resize (with optional aspect-ratio lock), rotate, and lock/unlock artwork in a calibrated 2D print canvas synchronized in real time with the 3D garment preview.
+- **Garment Colour, Lighting, Camera, and Turntable Controls (`FR05`):** Select preset fabric swatches or custom `#RRGGBB` hex colours, switch between **Studio** and **Cinematic** lighting modes, jump to surface camera presets, and configure turntable rotation (**Off**, **Slow**, **Normal**, **Fast**).
+- **Physical Print Dimensions and Reference Positioning (`FR06`):** View and edit print dimensions in centimetres (`ROUND_HALF_UP`) and garment reference offsets (below front/back collar or sleeve shoulder seam).
+- **DPI and Printable-Area Validation (`FR07`):** Compute unrounded minimum-axis effective DPI, flag provisional low-resolution warnings (`< 150 DPI`), calculate exact rotated out-of-bounds percentage via Sutherland-Hodgman clipping, and cross-check via `POST /api/v1/projects/{project_id}/validate`.
+- **AI-Powered Background Removal (`FR08`):** Run real CPU ONNX inference (`rembg` · `u2net`) on original uploads (`POST /api/v1/artworks/{id}/remove-background`) to generate verified transparent PNG variants with before/after preview, explicit Accept/Reject controls, immutable lineage, and undo/redo support.
+- **AI-Powered Image Resolution Enhancement (`FR09`):** Run real tiled CPU super-resolution (`Real-ESRGAN v3` · `2×`/`4×` via `spandrel` + CPU PyTorch) on original or accepted `background_removed` variants (`POST /api/v1/artworks/{id}/upscale`) while preserving alpha transparency, before/after DPI comparison at unchanged physical cm, resolution-vs-detail notice, and Accept/Reject controls.
+- **Project Management & Soft Archival (`FR10`):** Create draft projects (`Idempotency-Key` supported), save all four independent surface placements atomically (`PUT /api/v1/projects/{project_id}`), reload saved projects with unsaved-changes confirmation guards, and soft-archive projects non-destructively (`DELETE /api/v1/projects/{project_id}`).
+- **Undo and Redo (`FR11`):** Reversible editing history with single-gesture grouping across drag, resize, rotation, colour changes, and accepted AI variant swaps.
+- **Design Export (`FR12`):** Export live or saved designs (`POST /api/v1/projects/{project_id}/export`) without mutating projects as either a **Print Surface Pack (ZIP)** (transparent per-surface RGBA PNGs at `150` or `300` DPI with embedded DPI metadata + `manifest.json` + 4-panel `mockup_summary.png`) or a **Visual Mockup Sheet (PNG)**, clearly distinguishing provisional prototype calibration from commercial production files.
+- **Quotation Requests (`FR13`):** Submit customer quotation requests (`POST /api/v1/projects/{project_id}/quotes`, retrievable via `GET /api/v1/quotes/{quote_id}`) capturing an immutable backend-validated `design_snapshot` JSONB (including unsaved live edits and provisional blank-garment eligibility) with durable PostgreSQL `Idempotency-Key` deduplication and no fabricated pricing or fake email claims.
 
-### Planned (Upcoming Milestones)
-- **Design Export:** Export customized garment designs *(formats and rendering strategy provisional pending evaluation)*.
-- **Quotation Requests:** Submit customer quotation requests capturing an immutable backend snapshot of the submitted design *(provisionally allowing plain blank-garment quotations pending stakeholder confirmation)*.
+### Deferred (Post-Prototype / Pre-Exposure)
+- **Authentication & Authorization (`NFR-S5`):** Mandatory gate before any shared or non-loopback deployment.
+- **Phase 2 Asynchronous AI Job Queue:** Transitioning AI endpoints from bounded off-loop `201 Created` to `202 Accepted` + `GET /api/v1/jobs/{job_id}`.
 
 ---
 
@@ -65,25 +66,25 @@ tshirt-mockup-studio/
 ├── backend/
 │   ├── .env.example
 │   ├── alembic.ini
-│   ├── alembic/                # Alembic migration scripts (5-table core schema)
+│   ├── alembic/                # Alembic migrations (5-table core schema + idempotency_keys)
 │   ├── app/
-│   │   ├── api/                # REST routes (health, garments, projects, artworks, ai)
+│   │   ├── api/                # REST routes (health, garments, projects, artworks, ai, exports, quotes)
 │   │   ├── core/               # Typed pydantic-settings config & unified error handling
 │   │   ├── db/                 # SQLAlchemy engine, sessions, idempotent garment seed
-│   │   ├── models/             # ORM models (garments, projects, artworks, surface_designs, quote_requests)
-│   │   ├── schemas/            # Pydantic request/response contracts (incl. AI schemas)
-│   │   └── services/           # FileStorage, ImageProcessing, AI runtimes/models, Garment, Project, Artwork, PrintValidation
+│   │   ├── models/             # ORM models (garments, projects, artworks, surface_designs, quote_requests, idempotency_keys)
+│   │   ├── schemas/            # Pydantic request/response contracts (projects, artworks, AI, quotes, exports)
+│   │   └── services/           # FileStorage, ImageProcessing, AI, Garment, Project, Artwork, PrintValidation, Idempotency, Quotation, DesignExport
 │   ├── requirements.in
 │   ├── requirements.txt
-│   └── tests/                  # Isolated unittest integration, regression & real AI inference suite
+│   └── tests/                  # Isolated unittest suite (DB, storage, studio, real AI, quotes, idempotency, exports)
 ├── docs/                       # Approved v1.0 SRS, Architecture, Database, API & Development Rules
 └── frontend/
     ├── .env.example
     ├── index.html
     ├── package.json
     ├── src/
-    │   ├── components/         # Header, GarmentViewer, DesignEditor, AI controls/preview, ProjectsModal
-    │   ├── services/           # Typed API client & draft/upload/AI/save workflow orchestration
+    │   ├── components/         # Header, GarmentViewer, DesignEditor, AI controls/preview, ProjectsModal, QuoteModal, ExportModal
+    │   ├── services/           # Typed API client & draft/upload/AI/save/quote/export orchestration
     │   ├── store/              # Production Zustand useDesignStore (4 slices + undo/redo + AI correlation)
     │   ├── types/              # Shared API & canonical design state types
     │   └── utils/              # Procedural 3D T-shirt geometry & print-validation engine
@@ -120,14 +121,14 @@ All core design specifications are currently at **Version 1.0**:
 
 ## Development Status
 
-- **Current Phase:** Task 21 completed on `main` — Real CPU AI Background Removal (`rembg` / `u2net`) and AI Image Resolution Enhancement (`Real-ESRGAN v3` `2×`/`4×` via `spandrel` + CPU PyTorch) integrated end-to-end across backend, frontend, automated tests, and live browser verification.
+- **Current Phase:** Task 22 completed on `main` — All 13 functional requirements (`FR01`–`FR13`) implemented and verified end-to-end across PostgreSQL, FastAPI, Three.js / React Three Fiber, Zustand, real CPU AI, quotation snapshots with durable `Idempotency-Key`, and multi-surface design exports.
 - **Implemented Foundations:**
-  - Version 1.0 project specifications: [Software Requirements Specification](docs/SRS.md), [System Architecture](docs/ARCHITECTURE.md), [Database Design](docs/DATABASE.md), [REST API Specification](docs/API.md), and [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md).
-  - Backend (`backend/`): Python `3.12.16`, FastAPI `0.166.0`, typed `pydantic-settings`, explicit loopback CORS, unified error envelope, isolated project-local PostgreSQL `18.7`, SQLAlchemy `2.1.10`, Alembic `1.20.1` five-table schema, idempotent provisional size M garment seed, `FileStorageService`, `ImageProcessingService`, checksum-verified `AIModelManager`, thread-safe CPU `RembgBackgroundRemovalEngine` + tiled `RealEsrganUpscaleEngine`, `BackgroundRemovalService`, `ImageEnhancementService`, full `GET /api/v1/health` readiness, garment catalog endpoints, full project CRUD/save/soft-archive endpoints, `POST /api/v1/projects/{id}/validate`, artwork upload/retrieval endpoints, and `POST /api/v1/artworks/{id}/remove-background` & `/upscale`.
-  - Frontend (`frontend/`): Desktop-first responsive 2D/3D studio with original procedural 4-surface 3D T-shirt (`GarmentViewer`), interactive 2D `DesignEditor`, production `useDesignStore` (4 slices, undo/redo, active-surface-independent `UploadContext` & `AIOperationContext`), colour customization, lighting/turntable/camera controls, `BackgroundRemover`, `ImageEnhancer` (`2×`/`4×`), `AIPreviewModal` before/after comparison with Accept/Reject, real-time DPI/bounds validation + server verification, and Save/Load/Archive project management.
-- **Pending Milestones:**
-  - Quotation request submission (`POST /api/v1/projects/{id}/quotes`, `GET /api/v1/quotes/{id}`) and finalized design export workflow (`POST /api/v1/projects/{id}/export`).
-  - Target asynchronous job queue transition (`202 Accepted` + `GET /api/v1/jobs/{job_id}`) and mandatory pre-exposure authentication/authorization (`NFR-S5`).
+  - Version 1.0 project specifications preserved unchanged under `docs/`: [Software Requirements Specification](docs/SRS.md), [System Architecture](docs/ARCHITECTURE.md), [Database Design](docs/DATABASE.md), [REST API Specification](docs/API.md), and [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md).
+  - Backend (`backend/`): Python `3.12.16`, FastAPI `0.166.0`, typed `pydantic-settings`, explicit loopback CORS (with `Content-Disposition` exposed for downloads), unified error envelope, isolated project-local PostgreSQL `18.7`, SQLAlchemy `2.1.10`, Alembic `1.20.1` migrations (`92dfcc045fd4` core 5 tables + `c4e8a91f2b30` durable `idempotency_keys`), idempotent provisional size M garment seed, `FileStorageService`, `ImageProcessingService`, checksum-verified `AIModelManager`, thread-safe CPU `RembgBackgroundRemovalEngine` + tiled `RealEsrganUpscaleEngine`, `PrintValidationService`, `IdempotencyService`, `QuotationService`, `DesignExportService`, and all 18 Phase 1 REST endpoints.
+  - Frontend (`frontend/`): Desktop-first responsive 2D/3D studio with original procedural 4-surface 3D T-shirt (`GarmentViewer`), interactive 2D `DesignEditor`, production `useDesignStore` (4 slices, undo/redo, active-surface-independent `UploadContext` & `AIOperationContext`), `BackgroundRemover`, `ImageEnhancer` (`2×`/`4×`), `AIPreviewModal`, `QuoteModal`, `ExportModal`, `ProjectsModal` with unsaved-changes guards & soft archival, and real-time DPI/bounds validation.
+- **Pending Pre-Exposure / Post-Prototype Work:**
+  - Mandatory authentication and authorization gate (`NFR-S5`) prior to any shared or network-exposed deployment.
+  - Phase 2 asynchronous AI job queue (`202 Accepted` + `GET /api/v1/jobs/{job_id}`) and commercial calibration verification.
 
 ---
 
@@ -260,13 +261,23 @@ PYTHONPATH=backend backend/.venv/bin/python -s -m app.services.ai_model_manager
    ```
    Open `http://127.0.0.1:5173/` in a browser. Allowed local CORS origins are configured explicitly via `CORS_ALLOWED_ORIGINS` (`http://localhost:5173,http://127.0.0.1:5173`; wildcard `*` is rejected).
 
-#### Basic Studio and AI Workflow
+#### Basic Studio, AI, Quotation, and Export Workflow
 1. Pick a garment colour swatch or custom hex colour in **Garment Colour**.
 2. Choose **Front**, **Back**, **Left Sleeve**, or **Right Sleeve** in **Garment Surface** and upload a static PNG, JPEG, or WebP artwork (a draft project is automatically created on first upload).
 3. For opaque uploads, click **Remove Background** in **AI Background Removal**, inspect the Before/After checkerboard preview, and click **Accept Result** (updates 2D & 3D immediately with one undoable history step) or **Reject (Keep Current)**.
 4. For low-resolution uploads (original or accepted background-removed), choose **2×** or **4×** in **AI Resolution Enhance**, click **Enhance Resolution**, review pixel dimensions, recalculated DPI at unchanged physical cm, and the resolution-vs-detail notice, then **Accept** or **Reject**.
 5. Drag, corner-resize, rotate, lock aspect ratio or placement, inspect print quality / **Verify API**, orbit/zoom the 3D garment, and use **Undo**/**Redo** across edits and AI variants.
-6. Enter a project name and click **Save Project** to persist all four surfaces atomically; open **Projects** to reload or soft-archive saved projects.
+6. Enter a project name and click **Save Project** to persist all four surfaces atomically; open **Projects** to reload saved projects (with unsaved-changes confirmation) or soft-archive projects non-destructively.
+7. Click **Get Quote** to review your live design summary and print warnings, enter customer details (`customer_name`, `email`, `quantity`, optional `notes`), and submit an immutable quotation request snapshot (protected against accidental duplicates via `Idempotency-Key`; does not overwrite your project, calculate automated pricing, or send outbound emails).
+8. Click **Export** to download either a **Print Surface Pack (ZIP)** (`150` or `300` DPI transparent per-surface PNGs + `manifest.json` + `mockup_summary.png`) or a **Visual Mockup Sheet (PNG)** without modifying or saving your project.
+
+#### Quotation Snapshot, Idempotency, and Export Implementation Decisions
+- **Durable `Idempotency-Key` Persistence (`c4e8a91f2b30`):** Implemented via an explicit additive Alembic migration adding the `idempotency_keys` infrastructure table (leaving committed core migration `92dfcc045fd4` untouched). `POST /api/v1/projects` and `POST /api/v1/projects/{project_id}/quotes` serialize concurrent duplicate keys with PostgreSQL `pg_advisory_xact_lock`, replay stored responses on matching payloads within `IDEMPOTENCY_TTL_HOURS` (default `24h`), return `409 IDEMPOTENCY_KEY_CONFLICT` on mismatched payloads, and roll back cleanly if the business transaction fails.
+- **Immutable Quotation Snapshots (`FR13`):** `POST /api/v1/projects/{project_id}/quotes` builds `design_snapshot` JSONB strictly from server-verified artwork metadata, immutable garment calibration, and authoritative `PrintValidationService` outputs (ignoring any client validation claims, supporting unsaved live edits and provisional blank-garment quotes without mutating `projects`/`surface_designs`). `GET /api/v1/quotes/{quote_id}` remains readable after project soft archival.
+- **Export Formats & Resource Caps (`FR12`):** Streams synchronously (`200 OK`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`) from temporary files deleted immediately after response delivery:
+  - `print_bundle_zip`: Transparent RGBA PNG per configured surface sized accurately to provisional size M printable dimensions (`1772×2362` torso / `591×591` sleeves at `150 DPI`, or `3543×4724` / `1181×1181` at `300 DPI`) with clockwise center rotation, EXIF orientation, embedded DPI metadata, `manifest.json` (zero internal paths/`storage_key` disclosure), and `mockup_summary.png`.
+  - `mockup_sheet_png`: `1600×1200` 4-panel visual preview sheet on selected garment colour, explicitly labeled as a visual preview rather than a calibrated manufacturing print file.
+  - Bounded by `EXPORT_MAX_SURFACE_PIXELS=25000000` and `EXPORT_MAX_TOTAL_BYTES=52428800` (`413 EXPORT_RESOURCE_LIMIT_EXCEEDED`).
 
 ### 8. Run Automated Tests and Frontend Checks
 
@@ -316,4 +327,4 @@ For full AI-assisted workflow gates, coding standards, testing expectations, and
 - **AI Execution Mode & Quality Limitations:** Initial AI endpoints execute off the FastAPI event loop in a bounded single-concurrency worker (`AI_MAX_CONCURRENCY=1`, returning `201 Created` synchronously per `docs/API.md` Phase 1) rather than via a persistent async job queue (`202 Accepted` + `GET /api/v1/jobs/{job_id}`). AI upscaling (`Real-ESRGAN v3`) increases pixel resolution and recalculated effective DPI, but does not guarantee recovery of lost original detail or commercial print quality. Large inputs (`> 4 MP` for upscaling or outputs `> 25 MP` / `8192 px`) are rejected (`413`) to protect RAM on CPU-only hosts without swap.
 - **Provisional Garment Calibration & Procedural Prototype Mesh:** The current procedural 3D crew-neck T-shirt (`frontend/src/utils/tshirtGeometry.ts`) and seeded size M calibration (`30×40 cm` torso, `10×10 cm` sleeves, `150 DPI` warning threshold) are provisional prototype approximations and are **not verified for commercial garment manufacturing**. Replacing the procedural mesh later with a calibrated glTF/GLB asset will require re-verifying UV correspondence and calibration versioning.
 - **Bundle & Rendering Notes:** The frontend production build currently ships Three.js in a single bundle (`~1.2 MB` raw / `~335 KB` gzip) without route/chunk splitting yet; procedural geometry uses simple ribbed/cuff approximations rather than high-poly cloth simulation.
-- **Provisional Export & Deferred Contracts:** Export formats, 3D export rendering strategy, asynchronous export artifact delivery, backend `Idempotency-Key` persistence/retention (required before duplicate-submission protection can be considered implemented and verified), and stakeholder confirmation of provisional blank-garment quotation eligibility remain open pending technical evaluation and review.
+- **Provisional Export & Deferred Contracts:** Exported surface dimensions use provisional size M prototype calibration (`print_bundle_zip` and `mockup_sheet_png` stream synchronously under `POST /api/v1/projects/{project_id}/export`); 3D server-side rendering, asynchronous export artifact delivery, automated commercial pricing/email notifications, and stakeholder confirmation of provisional blank-garment quotation eligibility remain deferred for post-prototype evaluation.

@@ -23,6 +23,7 @@ import {
   roundHalfUp2,
 } from '../src/utils/printValidation.ts'
 import { createProceduralTShirtGeometries } from '../src/utils/tshirtGeometry.ts'
+import { serializeSurfacesToApi } from '../src/services/apiClient.ts'
 import { useDesignStore } from '../src/store/useDesignStore.ts'
 import type {
   ArtworkUploadResponseDto,
@@ -611,4 +612,78 @@ test('useDesignStore AI async correlation, accept/reject transitions, DPI recalc
     qualityNotice: null,
   })
   assert.equal(staleAccepted, false, 'Replacing source artwork must invalidate in-flight AI result')
+})
+
+test('serializeSurfacesToApi prepares exact 4-surface payloads for quote and export without mutating store', () => {
+  const store = useDesignStore.getState()
+  store.resetToNewProject()
+  store.setGarments([SAMPLE_GARMENT])
+
+  const projectId = '22222222-2222-4222-8222-222222222255'
+  const origId = '33333333-3333-4333-8333-333333333355'
+  const enhId = '33333333-3333-4333-8333-333333333356'
+
+  store.attachDraftProject({
+    id: projectId,
+    garment_id: SAMPLE_GARMENT.id,
+    calibration_version: 1,
+    name: 'Quote Export Serialization Test',
+    garment_color: '#1D3557',
+    status: 'draft',
+    surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    artworks: [],
+    created_at: '2026-12-13T10:00:00Z',
+    updated_at: '2026-12-13T10:00:00Z',
+  })
+
+  const ctx = { operationId: 'op-qe-1', projectId, surface: 'front' as const }
+  useDesignStore.getState().startSurfaceUpload(ctx, 'art.png')
+  useDesignStore.getState().completeSurfaceUpload(ctx, makeUploadResponse(origId, projectId, 'front', 'op-qe-1'))
+  useDesignStore.getState().setSurfaceNumericTransform('front', { rotation: -30 })
+
+  // Accept an AI enhanced variant and verify unsaved state serializes activeVariantId + normalized rotation
+  const aiCtx = { operationId: 'op-qe-ai', projectId, surface: 'front' as const, sourceArtworkId: origId }
+  useDesignStore.getState().startSurfaceAIOperation(aiCtx, 'upscale', 2)
+  useDesignStore.getState().completeSurfaceAIOperation(aiCtx, {
+    kind: 'upscale',
+    sourceArtwork: {
+      id: origId,
+      project_id: projectId,
+      parent_artwork_id: null,
+      original_artwork_id: origId,
+      processing_type: 'original',
+      width_px: 1200,
+      height_px: 900,
+      has_transparency: true,
+      file_url: `/api/v1/artworks/${origId}/file`,
+      created_at: '2026-12-13T10:00:01Z',
+    },
+    resultArtwork: {
+      id: enhId,
+      project_id: projectId,
+      parent_artwork_id: origId,
+      original_artwork_id: origId,
+      processing_type: 'enhanced',
+      width_px: 2400,
+      height_px: 1800,
+      has_transparency: true,
+      file_url: `/api/v1/artworks/${enhId}/file`,
+      created_at: '2026-12-13T10:00:05Z',
+    },
+    scale: 2,
+    dpiComparison: null,
+    qualityNotice: 'Upscaling increases pixel resolution only.',
+  })
+  assert.equal(useDesignStore.getState().acceptSurfaceAIPreview('front'), true)
+
+  const revBefore = useDesignStore.getState().localRevision
+  const payload = serializeSurfacesToApi(useDesignStore.getState().surfaces)
+  assert.deepEqual(Object.keys(payload).sort(), ['back', 'front', 'left_sleeve', 'right_sleeve'])
+  assert.equal(payload.front?.artwork_id, enhId)
+  assert.equal(payload.front?.rotation, 330)
+  assert.equal(payload.back, null)
+  assert.equal(payload.left_sleeve, null)
+  assert.equal(payload.right_sleeve, null)
+  assert.equal(useDesignStore.getState().localRevision, revBefore)
+  assert.equal(useDesignStore.getState().hasUnsavedChanges, true)
 })

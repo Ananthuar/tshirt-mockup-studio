@@ -223,3 +223,43 @@ export interface UpscaleResponseDto {
   quality_notice: string
   context: AIOperationContextDto
 }
+
+export type QuoteStatus = 'submitted' | 'reviewed' | 'quoted' | 'closed'
+
+export interface QuoteDesignInputDto {
+  garment_color: string
+  surfaces: SurfacesMapInputDto
+}
+
+export interface QuoteCreateRequestDto {
+  customer_name: string
+  email: string
+  quantity: number
+  notes: string | null
+  design: QuoteDesignInputDto
+}
+
+export interface QuoteResponseDto {
+  id: string
+  project_id: string | null
+  customer_name: string
+  email: string
+  quantity: number
+  notes: string | null
+  status: QuoteStatus
+  design_snapshot: Record<string, unknown>
+  created_at: string
+}
+
+export type ExportFormat = 'print_bundle_zip' | 'mockup_sheet_png'
+export type ExportDpi = 150 | 300
+
+export interface ExportOptionsInputDto {
+  format: ExportFormat
+  dpi: ExportDpi
+}
+
+export interface ProjectExportRequestDto {
+  design?: QuoteDesignInputDto
+  export_options: ExportOptionsInputDto
+}
