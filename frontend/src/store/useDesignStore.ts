@@ -15,12 +15,17 @@ import type {
   ProjectStatus,
   ProjectSummaryDto,
   SurfaceName,
+  UpscaleScale,
 } from '../types/api.ts'
 import type {
+  AIOperationContext,
+  AIOperationKind,
   CameraPreset,
   DesignSnapshot,
   LightingMode,
+  PendingAIPreview,
   SaveStatus,
+  SurfaceAIOperationStatus,
   SurfacePlacementState,
   SurfacesStateMap,
   SurfaceUploadStatus,
@@ -55,6 +60,59 @@ function createInitialUploadStatuses(): Record<SurfaceName, SurfaceUploadStatus>
     left_sleeve: { status: 'idle', operationId: null, errorMessage: null, lastFileName: null },
     right_sleeve: { status: 'idle', operationId: null, errorMessage: null, lastFileName: null },
   }
+}
+
+function createIdleAIOperationStatus(): SurfaceAIOperationStatus {
+  return {
+    status: 'idle',
+    kind: null,
+    operationId: null,
+    sourceArtworkId: null,
+    scale: null,
+    errorMessage: null,
+  }
+}
+
+function createInitialAIOperationStatuses(): Record<SurfaceName, SurfaceAIOperationStatus> {
+  return {
+    front: createIdleAIOperationStatus(),
+    back: createIdleAIOperationStatus(),
+    left_sleeve: createIdleAIOperationStatus(),
+    right_sleeve: createIdleAIOperationStatus(),
+  }
+}
+
+function createInitialAIPreviews(): Record<SurfaceName, PendingAIPreview | null> {
+  return {
+    front: null,
+    back: null,
+    left_sleeve: null,
+    right_sleeve: null,
+  }
+}
+
+function pruneStaleAIStateForSurfaces(
+  aiOperations: Record<SurfaceName, SurfaceAIOperationStatus>,
+  aiPreviews: Record<SurfaceName, PendingAIPreview | null>,
+  nextSurfaces: SurfacesStateMap,
+): {
+  aiOperations: Record<SurfaceName, SurfaceAIOperationStatus>
+  aiPreviews: Record<SurfaceName, PendingAIPreview | null>
+} {
+  const nextOps = { ...aiOperations }
+  const nextPreviews = { ...aiPreviews }
+  for (const surface of SURFACE_ORDER) {
+    const activeId = nextSurfaces[surface]?.activeVariantId ?? null
+    const op = nextOps[surface]
+    if (op.sourceArtworkId !== null && op.sourceArtworkId !== activeId) {
+      nextOps[surface] = createIdleAIOperationStatus()
+    }
+    const preview = nextPreviews[surface]
+    if (preview !== null && preview.context.sourceArtworkId !== activeId) {
+      nextPreviews[surface] = null
+    }
+  }
+  return { aiOperations: nextOps, aiPreviews: nextPreviews }
 }
 
 function cloneSurfaces(surfaces: SurfacesStateMap): SurfacesStateMap {
@@ -126,11 +184,13 @@ export interface DesignStoreState {
   // Slice 3: Frontend-Only 3D Viewer Preferences
   viewer: ViewerPreferences
 
-  // Slice 4: Undo/Redo History & Async Upload Correlation
+  // Slice 4: Undo/Redo History & Async Upload / AI Correlation
   past: DesignSnapshot[]
   future: DesignSnapshot[]
   pendingGestureSnapshot: DesignSnapshot | null
   uploads: Record<SurfaceName, SurfaceUploadStatus>
+  aiOperations: Record<SurfaceName, SurfaceAIOperationStatus>
+  aiPreviews: Record<SurfaceName, PendingAIPreview | null>
 
   // Actions — Catalog & Project Lifecycle
   setGarments: (garments: GarmentRecord[]) => void
@@ -178,6 +238,21 @@ export interface DesignStoreState {
   ) => boolean
   failSurfaceUpload: (context: UploadContext, errorMessage: string) => void
   clearSurfaceUploadError: (surface: SurfaceName) => void
+
+  // Actions — Async AI Processing Correlation & Accept/Reject (Active-Surface Independent)
+  startSurfaceAIOperation: (
+    context: AIOperationContext,
+    kind: AIOperationKind,
+    scale?: UpscaleScale | null,
+  ) => void
+  completeSurfaceAIOperation: (
+    context: AIOperationContext,
+    preview: Omit<PendingAIPreview, 'context'>,
+  ) => boolean
+  failSurfaceAIOperation: (context: AIOperationContext, errorMessage: string) => void
+  clearSurfaceAIError: (surface: SurfaceName) => void
+  acceptSurfaceAIPreview: (surface: SurfaceName) => boolean
+  rejectSurfaceAIPreview: (surface: SurfaceName) => void
 
   // Actions — Viewer Preferences (Frontend-Only, Non-Undoable)
   setLightingMode: (mode: LightingMode) => void
@@ -238,6 +313,8 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
   future: [],
   pendingGestureSnapshot: null,
   uploads: createInitialUploadStatuses(),
+  aiOperations: createInitialAIOperationStatuses(),
+  aiPreviews: createInitialAIPreviews(),
 
   setGarments: (garments) =>
     set((state) => ({
@@ -319,11 +396,13 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
         garment: matchedGarment,
         garmentColor: project.garment_color,
         surfaces: hydratedSurfaces,
-        // Loading another project resets undo/redo history and invalidates prior uploads.
+        // Loading another project resets undo/redo history and invalidates prior uploads/AI ops.
         past: [],
         future: [],
         pendingGestureSnapshot: null,
         uploads: createInitialUploadStatuses(),
+        aiOperations: createInitialAIOperationStatuses(),
+        aiPreviews: createInitialAIPreviews(),
         hasUnsavedChanges: false,
         localRevision: state.localRevision + 1,
         saveStatus: project.status === 'saved' ? 'saved' : 'idle',
@@ -344,6 +423,8 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
       future: [],
       pendingGestureSnapshot: null,
       uploads: createInitialUploadStatuses(),
+      aiOperations: createInitialAIOperationStatuses(),
+      aiPreviews: createInitialAIPreviews(),
       hasUnsavedChanges: false,
       localRevision: state.localRevision + 1,
       saveStatus: 'idle',
@@ -580,12 +661,17 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
       if (!state.surfaces[surface]) {
         return {}
       }
-      return pushHistoryUpdate(state, {
-        surfaces: {
-          ...state.surfaces,
-          [surface]: null,
-        },
-      })
+      const nextSurfaces = {
+        ...state.surfaces,
+        [surface]: null,
+      }
+      const historyPatch = pushHistoryUpdate(state, { surfaces: nextSurfaces })
+      const aiPatch = pruneStaleAIStateForSurfaces(
+        state.aiOperations,
+        state.aiPreviews,
+        nextSurfaces,
+      )
+      return { ...historyPatch, ...aiPatch }
     }),
 
   undo: () =>
@@ -595,12 +681,19 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
       }
       const previous = state.past[state.past.length - 1]
       const currentSnapshot = captureSnapshot(state)
+      const restoredSurfaces = cloneSurfaces(previous.surfaces)
+      const aiPatch = pruneStaleAIStateForSurfaces(
+        state.aiOperations,
+        state.aiPreviews,
+        restoredSurfaces,
+      )
       return {
         garmentColor: previous.garmentColor,
-        surfaces: cloneSurfaces(previous.surfaces),
+        surfaces: restoredSurfaces,
         past: state.past.slice(0, -1),
         future: [currentSnapshot, ...state.future].slice(0, MAX_HISTORY_ENTRIES),
         pendingGestureSnapshot: null,
+        ...aiPatch,
         hasUnsavedChanges: true,
         localRevision: state.localRevision + 1,
         saveStatus: state.saveStatus === 'saved' ? 'idle' : state.saveStatus,
@@ -614,12 +707,19 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
       }
       const next = state.future[0]
       const currentSnapshot = captureSnapshot(state)
+      const restoredSurfaces = cloneSurfaces(next.surfaces)
+      const aiPatch = pruneStaleAIStateForSurfaces(
+        state.aiOperations,
+        state.aiPreviews,
+        restoredSurfaces,
+      )
       return {
         garmentColor: next.garmentColor,
-        surfaces: cloneSurfaces(next.surfaces),
+        surfaces: restoredSurfaces,
         past: [...state.past, currentSnapshot].slice(-MAX_HISTORY_ENTRIES),
         future: state.future.slice(1),
         pendingGestureSnapshot: null,
+        ...aiPatch,
         hasUnsavedChanges: true,
         localRevision: state.localRevision + 1,
         saveStatus: state.saveStatus === 'saved' ? 'idle' : state.saveStatus,
@@ -676,15 +776,22 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
       isLocked: false,
     }
 
+    const nextSurfaces = {
+      ...state.surfaces,
+      [context.surface]: placement,
+    }
     const historyPatch = pushHistoryUpdate(state, {
-      surfaces: {
-        ...state.surfaces,
-        [context.surface]: placement,
-      },
+      surfaces: nextSurfaces,
     })
+    const aiPatch = pruneStaleAIStateForSurfaces(
+      state.aiOperations,
+      state.aiPreviews,
+      nextSurfaces,
+    )
 
     set({
       ...historyPatch,
+      ...aiPatch,
       uploads: {
         ...state.uploads,
         [context.surface]: {
@@ -726,6 +833,151 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
           status: 'idle',
           errorMessage: null,
         },
+      },
+    })),
+
+  startSurfaceAIOperation: (context, kind, scale = null) =>
+    set((state) => ({
+      aiOperations: {
+        ...state.aiOperations,
+        [context.surface]: {
+          status: 'processing',
+          kind,
+          operationId: context.operationId,
+          sourceArtworkId: context.sourceArtworkId,
+          scale,
+          errorMessage: null,
+        },
+      },
+      aiPreviews: {
+        ...state.aiPreviews,
+        [context.surface]: null,
+      },
+    })),
+
+  completeSurfaceAIOperation: (context, preview) => {
+    const state = get()
+    const tracked = state.aiOperations[context.surface]
+    const surfacePlacement = state.surfaces[context.surface]
+
+    // Active-surface independence (ARCHITECTURE.md §5.4-5.5):
+    // Switching activeSurface alone NEVER invalidates an otherwise valid AI operation.
+    if (
+      state.projectStatus === 'archived' ||
+      state.projectId !== context.projectId ||
+      tracked.operationId !== context.operationId ||
+      surfacePlacement === null ||
+      surfacePlacement.activeVariantId !== context.sourceArtworkId
+    ) {
+      return false
+    }
+
+    set({
+      aiOperations: {
+        ...state.aiOperations,
+        [context.surface]: createIdleAIOperationStatus(),
+      },
+      aiPreviews: {
+        ...state.aiPreviews,
+        [context.surface]: {
+          ...preview,
+          context,
+        },
+      },
+    })
+    return true
+  },
+
+  failSurfaceAIOperation: (context, errorMessage) =>
+    set((state) => {
+      const tracked = state.aiOperations[context.surface]
+      if (tracked.operationId !== context.operationId) {
+        return {}
+      }
+      return {
+        aiOperations: {
+          ...state.aiOperations,
+          [context.surface]: {
+            status: 'error',
+            kind: tracked.kind,
+            operationId: null,
+            sourceArtworkId: tracked.sourceArtworkId,
+            scale: tracked.scale,
+            errorMessage,
+          },
+        },
+      }
+    }),
+
+  clearSurfaceAIError: (surface) =>
+    set((state) => ({
+      aiOperations: {
+        ...state.aiOperations,
+        [surface]: createIdleAIOperationStatus(),
+      },
+    })),
+
+  acceptSurfaceAIPreview: (surface) => {
+    const state = get()
+    const preview = state.aiPreviews[surface]
+    const current = state.surfaces[surface]
+    if (
+      !preview ||
+      !current ||
+      state.projectStatus === 'archived' ||
+      state.projectId !== preview.context.projectId ||
+      current.activeVariantId !== preview.context.sourceArtworkId
+    ) {
+      if (preview) {
+        set({
+          aiPreviews: {
+            ...state.aiPreviews,
+            [surface]: null,
+          },
+        })
+      }
+      return false
+    }
+
+    // Preserve physical print dimensions (widthCm/heightCm), position, rotation, and lock
+    // unchanged while switching activeVariantId and authoritative pixel metadata (FR08/FR09).
+    const updatedPlacement: SurfacePlacementState = {
+      ...current,
+      activeVariantId: preview.resultArtwork.id,
+      originalAssetId: preview.resultArtwork.original_artwork_id,
+      activeVariantType: preview.resultArtwork.processing_type,
+      fileUrl: preview.resultArtwork.file_url,
+      pixelWidth: preview.resultArtwork.width_px,
+      pixelHeight: preview.resultArtwork.height_px,
+      hasTransparency: preview.resultArtwork.has_transparency,
+    }
+
+    const historyPatch = pushHistoryUpdate(state, {
+      surfaces: {
+        ...state.surfaces,
+        [surface]: updatedPlacement,
+      },
+    })
+
+    set({
+      ...historyPatch,
+      aiOperations: {
+        ...state.aiOperations,
+        [surface]: createIdleAIOperationStatus(),
+      },
+      aiPreviews: {
+        ...state.aiPreviews,
+        [surface]: null,
+      },
+    })
+    return true
+  },
+
+  rejectSurfaceAIPreview: (surface) =>
+    set((state) => ({
+      aiPreviews: {
+        ...state.aiPreviews,
+        [surface]: null,
       },
     })),
 

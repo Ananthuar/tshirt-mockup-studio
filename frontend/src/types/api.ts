@@ -1,6 +1,7 @@
 export type SurfaceName = 'front' | 'back' | 'left_sleeve' | 'right_sleeve'
 export type ProcessingType = 'original' | 'background_removed' | 'enhanced'
 export type ProjectStatus = 'draft' | 'saved' | 'archived'
+export type UpscaleScale = 2 | 4
 
 export interface HealthResponse {
   status: 'ok'
@@ -190,4 +191,35 @@ export interface ProjectValidationResponseDto {
   calibration_version: number
   calibration_available: boolean
   surfaces: Record<SurfaceName, SurfaceValidationResultDto | null>
+}
+
+export interface AIOperationContextDto {
+  project_id: string
+  surface: SurfaceName | null
+  source_artwork_id: string
+  operation_id: string | null
+}
+
+export interface RemoveBackgroundResponseDto {
+  source_artwork: ArtworkMetadataDto
+  result_artwork: ArtworkMetadataDto
+  context: AIOperationContextDto
+}
+
+export interface DpiComparisonDto {
+  before_horizontal_dpi: number
+  before_vertical_dpi: number
+  before_effective_dpi: number
+  after_horizontal_dpi: number
+  after_vertical_dpi: number
+  after_effective_dpi: number
+}
+
+export interface UpscaleResponseDto {
+  source_artwork: ArtworkMetadataDto
+  result_artwork: ArtworkMetadataDto
+  scale: UpscaleScale
+  dpi_comparison: DpiComparisonDto | null
+  quality_notice: string
+  context: AIOperationContextDto
 }

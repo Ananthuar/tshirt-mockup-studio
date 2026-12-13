@@ -9,6 +9,8 @@ export default function SurfaceSelector() {
   const activeSurface = useDesignStore((s) => s.activeSurface)
   const surfaces = useDesignStore((s) => s.surfaces)
   const uploads = useDesignStore((s) => s.uploads)
+  const aiOperations = useDesignStore((s) => s.aiOperations)
+  const aiPreviews = useDesignStore((s) => s.aiPreviews)
   const setActiveSurface = useDesignStore((s) => s.setActiveSurface)
 
   return (
@@ -29,6 +31,8 @@ export default function SurfaceSelector() {
           const isActive = activeSurface === surface
           const hasArtwork = surfaces[surface] !== null
           const isUploading = uploads[surface].status === 'uploading'
+          const isAIProcessing = aiOperations[surface].status === 'processing'
+          const hasAIPreview = aiPreviews[surface] !== null
 
           return (
             <button
@@ -44,8 +48,16 @@ export default function SurfaceSelector() {
               }`}
             >
               <span>{SURFACE_LABELS[surface]}</span>
-              {isUploading ? (
-                <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" title="Uploading" />
+              {isUploading || isAIProcessing ? (
+                <span
+                  className="h-2 w-2 animate-pulse rounded-full bg-amber-400"
+                  title={isAIProcessing ? 'AI processing' : 'Uploading'}
+                />
+              ) : hasAIPreview ? (
+                <span
+                  className="h-2 w-2 animate-pulse rounded-full bg-sky-400"
+                  title="AI preview ready"
+                />
               ) : hasArtwork ? (
                 <span className="h-2 w-2 rounded-full bg-emerald-400" title="Artwork placed" />
               ) : (

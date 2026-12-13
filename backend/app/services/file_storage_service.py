@@ -233,15 +233,17 @@ class FileStorageService:
 
         return staged_path, total_bytes
 
-    def stage_bytes(self, payload: bytes) -> tuple[Path, int]:
+    def stage_bytes(
+        self, payload: bytes, *, max_bytes: int | None = None
+    ) -> tuple[Path, int]:
         """Stage in-memory bytes into isolated temp staging while enforcing size limits."""
-        if len(payload) > self._max_upload_bytes:
+        limit = self._max_upload_bytes if max_bytes is None else max_bytes
+        if len(payload) > limit:
             raise AppError(
                 status_code=413,
                 code="FILE_TOO_LARGE",
                 message=(
-                    f"Uploaded file exceeds maximum allowed size of "
-                    f"{self._max_upload_bytes} bytes."
+                    f"File payload exceeds maximum allowed size of {limit} bytes."
                 ),
             )
         self.ensure_storage_layout()

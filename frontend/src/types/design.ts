@@ -1,9 +1,12 @@
 import type {
+  ArtworkMetadataDto,
+  DpiComparisonDto,
   GarmentRecord,
   ProcessingType,
   ProjectStatus,
   ProjectSummaryDto,
   SurfaceName,
+  UpscaleScale,
 } from './api.ts'
 
 export const SURFACE_ORDER: readonly SurfaceName[] = [
@@ -59,6 +62,34 @@ export interface SurfaceUploadStatus {
   operationId: string | null
   errorMessage: string | null
   lastFileName: string | null
+}
+
+export type AIOperationKind = 'remove_background' | 'upscale'
+
+export interface AIOperationContext {
+  operationId: string
+  projectId: string
+  surface: SurfaceName
+  sourceArtworkId: string
+}
+
+export interface SurfaceAIOperationStatus {
+  status: 'idle' | 'processing' | 'error'
+  kind: AIOperationKind | null
+  operationId: string | null
+  sourceArtworkId: string | null
+  scale: UpscaleScale | null
+  errorMessage: string | null
+}
+
+export interface PendingAIPreview {
+  kind: AIOperationKind
+  context: AIOperationContext
+  sourceArtwork: ArtworkMetadataDto
+  resultArtwork: ArtworkMetadataDto
+  scale: UpscaleScale | null
+  dpiComparison: DpiComparisonDto | null
+  qualityNotice: string | null
 }
 
 export interface ReferenceOffsetsCm {

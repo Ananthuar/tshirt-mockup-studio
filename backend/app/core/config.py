@@ -64,6 +64,23 @@ class Settings(BaseSettings):
     max_image_height_px: int = Field(default=10_000, ge=64, le=50_000)
     max_image_pixels: int = Field(default=40_000_000, ge=4096, le=200_000_000)
 
+    # AI model cache, bounded CPU inference concurrency, timeouts, and output caps
+    ai_models_dir: str = "./ai_models"
+    ai_bg_model_name: str = "u2net"
+    ai_upscale_model_name: str = "realesr-general-x4v3"
+    ai_max_concurrency: int = Field(default=1, ge=1, le=2)
+    ai_concurrency_wait_timeout_seconds: float = Field(default=60.0, ge=0.1, le=300.0)
+    ai_inference_timeout_seconds: float = Field(default=120.0, ge=1.0, le=600.0)
+    ai_cpu_threads: int = Field(default=4, ge=1, le=16)
+    ai_upscale_tile_size: int = Field(default=256, ge=64, le=1024)
+    ai_upscale_tile_pad: int = Field(default=16, ge=4, le=64)
+    ai_max_bg_input_pixels: int = Field(default=16_000_000, ge=4096, le=40_000_000)
+    ai_max_upscale_input_pixels: int = Field(default=4_000_000, ge=4096, le=16_000_000)
+    ai_max_output_width_px: int = Field(default=8_192, ge=64, le=16_384)
+    ai_max_output_height_px: int = Field(default=8_192, ge=64, le=16_384)
+    ai_max_output_pixels: int = Field(default=25_000_000, ge=4096, le=64_000_000)
+    ai_max_output_bytes: int = Field(default=30 * 1024 * 1024, ge=4096, le=100 * 1024 * 1024)
+
     # Explicit loopback frontend CORS origins (comma-separated; wildcard '*' is rejected)
     cors_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
@@ -106,6 +123,12 @@ class Settings(BaseSettings):
 
     def get_storage_root_path(self) -> Path:
         raw = Path(self.storage_root)
+        if not raw.is_absolute():
+            raw = BACKEND_DIR / raw
+        return raw.resolve(strict=False)
+
+    def get_ai_models_dir_path(self) -> Path:
+        raw = Path(self.ai_models_dir)
         if not raw.is_absolute():
             raw = BACKEND_DIR / raw
         return raw.resolve(strict=False)

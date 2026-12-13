@@ -9,8 +9,11 @@ import type {
   ProjectResponseDto,
   ProjectSaveRequestDto,
   ProjectValidationResponseDto,
+  RemoveBackgroundResponseDto,
   SurfaceName,
   SurfacesMapInputDto,
+  UpscaleResponseDto,
+  UpscaleScale,
 } from '../types/api.ts'
 import type { SurfacesStateMap } from '../types/design.ts'
 import { SURFACE_ORDER } from '../types/design.ts'
@@ -301,4 +304,53 @@ export async function validateProjectOnServer(
       body: JSON.stringify({ surfaces: serializeSurfacesToApi(surfaces) }),
     },
   )
+}
+
+export async function removeArtworkBackground(params: {
+  artworkId: string
+  projectId: string
+  surface: SurfaceName
+  operationId: string
+}): Promise<RemoveBackgroundResponseDto> {
+  return requestJson<RemoveBackgroundResponseDto>(
+    `/artworks/${params.artworkId}/remove-background`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        project_id: params.projectId,
+        surface: params.surface,
+        operation_id: params.operationId,
+      }),
+    },
+  )
+}
+
+export async function upscaleArtwork(params: {
+  artworkId: string
+  projectId: string
+  surface: SurfaceName
+  operationId: string
+  scale: UpscaleScale
+  physicalWidthCm?: number
+  physicalHeightCm?: number
+}): Promise<UpscaleResponseDto> {
+  const payload: Record<string, unknown> = {
+    project_id: params.projectId,
+    surface: params.surface,
+    operation_id: params.operationId,
+    scale: params.scale,
+  }
+  if (
+    params.physicalWidthCm !== undefined &&
+    params.physicalHeightCm !== undefined
+  ) {
+    payload.physical_width_cm = normalizeDimensionCm(params.physicalWidthCm) ?? 0.01
+    payload.physical_height_cm = normalizeDimensionCm(params.physicalHeightCm) ?? 0.01
+  }
+  return requestJson<UpscaleResponseDto>(`/artworks/${params.artworkId}/upscale`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
 }

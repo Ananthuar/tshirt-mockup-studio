@@ -111,25 +111,31 @@ class ImageProcessingService:
             max_image_pixels=cfg.max_image_pixels,
         )
 
-    def _validate_dimensions(self, width: int, height: int) -> None:
+    def _validate_dimensions(
+        self,
+        width: int,
+        height: int,
+        *,
+        max_width_px: int | None = None,
+        max_height_px: int | None = None,
+        max_pixels: int | None = None,
+    ) -> None:
+        w_limit = self._max_image_width_px if max_width_px is None else max_width_px
+        h_limit = self._max_image_height_px if max_height_px is None else max_height_px
+        p_limit = self._max_image_pixels if max_pixels is None else max_pixels
         if width <= 0 or height <= 0:
             raise AppError(
                 status_code=400,
                 code="INVALID_IMAGE_FILE",
                 message="Image must have positive pixel dimensions.",
             )
-        if (
-            width > self._max_image_width_px
-            or height > self._max_image_height_px
-            or (width * height) > self._max_image_pixels
-        ):
+        if width > w_limit or height > h_limit or (width * height) > p_limit:
             raise AppError(
                 status_code=413,
                 code="IMAGE_PIXEL_LIMIT_EXCEEDED",
                 message=(
                     f"Image dimensions ({width}x{height}) exceed configured limits "
-                    f"(max {self._max_image_width_px}x{self._max_image_height_px}, "
-                    f"{self._max_image_pixels} pixels)."
+                    f"(max {w_limit}x{h_limit}, {p_limit} pixels)."
                 ),
             )
 
@@ -151,8 +157,16 @@ class ImageProcessingService:
         return bool(np.any(pixels[:, :, 3] < 255))
 
     def _open_and_decode_oriented(
-        self, file_path: Path
+        self,
+        file_path: Path,
+        *,
+        max_bytes: int | None = None,
+        max_width_px: int | None = None,
+        max_height_px: int | None = None,
+        max_pixels: int | None = None,
     ) -> tuple[SupportedFormat, Image.Image, int]:
+        byte_limit = self._max_upload_bytes if max_bytes is None else max_bytes
+        pixel_limit = self._max_image_pixels if max_pixels is None else max_pixels
         try:
             byte_size = file_path.stat().st_size
         except OSError as exc:
@@ -168,13 +182,12 @@ class ImageProcessingService:
                 code="INVALID_IMAGE_FILE",
                 message="Uploaded image file is empty.",
             )
-        if byte_size > self._max_upload_bytes:
+        if byte_size > byte_limit:
             raise AppError(
                 status_code=413,
                 code="FILE_TOO_LARGE",
                 message=(
-                    f"Uploaded file exceeds maximum allowed size of "
-                    f"{self._max_upload_bytes} bytes."
+                    f"Image file exceeds maximum allowed size of {byte_limit} bytes."
                 ),
             )
 
@@ -197,7 +210,7 @@ class ImageProcessingService:
 
         previous_limit = Image.MAX_IMAGE_PIXELS
         # Enforce our exact pixel limit before full decode while keeping Pillow's bomb guard active.
-        Image.MAX_IMAGE_PIXELS = max(self._max_image_pixels * 2, 1)
+        Image.MAX_IMAGE_PIXELS = max(pixel_limit * 2, 1)
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", Image.DecompressionBombWarning)
@@ -220,13 +233,25 @@ class ImageProcessingService:
                         )
 
                     raw_width, raw_height = img.size
-                    self._validate_dimensions(raw_width, raw_height)
+                    self._validate_dimensions(
+                        raw_width,
+                        raw_height,
+                        max_width_px=max_width_px,
+                        max_height_px=max_height_px,
+                        max_pixels=max_pixels,
+                    )
 
                     # Force full decode to reject truncated or corrupted image streams.
                     img.load()
                     oriented = ImageOps.exif_transpose(img)
                     oriented_width, oriented_height = oriented.size
-                    self._validate_dimensions(oriented_width, oriented_height)
+                    self._validate_dimensions(
+                        oriented_width,
+                        oriented_height,
+                        max_width_px=max_width_px,
+                        max_height_px=max_height_px,
+                        max_pixels=max_pixels,
+                    )
                     normalized = self.normalize_mode(oriented)
                     if oriented is not img and oriented is not normalized:
                         oriented.close()
@@ -248,9 +273,42 @@ class ImageProcessingService:
         finally:
             Image.MAX_IMAGE_PIXELS = previous_limit
 
-    def validate_and_inspect(self, file_path: Path) -> ValidatedImageMetadata:
+    def open_oriented_image(
+        self,
+        file_path: Path,
+        *,
+        max_bytes: int | None = None,
+        max_width_px: int | None = None,
+        max_height_px: int | None = None,
+        max_pixels: int | None = None,
+    ) -> Image.Image:
+        """Decode, EXIF-transpose, and normalize a stored image to RGB or RGBA for processing."""
+        _fmt, normalized, _byte_size = self._open_and_decode_oriented(
+            file_path,
+            max_bytes=max_bytes,
+            max_width_px=max_width_px,
+            max_height_px=max_height_px,
+            max_pixels=max_pixels,
+        )
+        return normalized
+
+    def validate_and_inspect(
+        self,
+        file_path: Path,
+        *,
+        max_bytes: int | None = None,
+        max_width_px: int | None = None,
+        max_height_px: int | None = None,
+        max_pixels: int | None = None,
+    ) -> ValidatedImageMetadata:
         """Validate a staged image file and return authoritative metadata without mutating it."""
-        image_format, normalized, byte_size = self._open_and_decode_oriented(file_path)
+        image_format, normalized, byte_size = self._open_and_decode_oriented(
+            file_path,
+            max_bytes=max_bytes,
+            max_width_px=max_width_px,
+            max_height_px=max_height_px,
+            max_pixels=max_pixels,
+        )
         try:
             width_px, height_px = normalized.size
             has_transparency = self.detect_pixel_transparency(normalized)

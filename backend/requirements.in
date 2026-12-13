@@ -1,13 +1,19 @@
-# Direct backend application dependencies (FastAPI + PostgreSQL + Image Processing)
+# Direct backend application dependencies (FastAPI + PostgreSQL + Image Processing + CPU AI)
 # Resolved complete dependency set is pinned in backend/requirements.txt.
+--extra-index-url https://download.pytorch.org/whl/cpu
 alembic==1.20.1
 fastapi==0.166.0
 numpy==2.5.5
+onnxruntime==1.32.0
 opencv-python-headless==5.1.0.95
 Pillow==13.0.0
 psycopg[binary]==3.3.10
 pydantic==2.14.4
 pydantic-settings==2.16.4
 python-multipart==0.0.34
+rembg[cpu]==2.0.92
+spandrel==0.4.2
 SQLAlchemy==2.1.10
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
 uvicorn==0.56.0

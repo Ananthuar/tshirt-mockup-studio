@@ -9,8 +9,9 @@ import type {
   ProjectResponseDto,
   ProjectValidationResponseDto,
   SurfaceName,
+  UpscaleScale,
 } from '../types/api.ts'
-import type { UploadContext } from '../types/design.ts'
+import type { AIOperationContext, UploadContext } from '../types/design.ts'
 import { useDesignStore } from '../store/useDesignStore.ts'
 import {
   ApiClientError,
@@ -18,9 +19,11 @@ import {
   createDraftProject,
   fetchProject,
   fetchSavedProjects,
+  removeArtworkBackground,
   saveProject,
   serializeSurfacesToApi,
   uploadProjectArtwork,
+  upscaleArtwork,
   validateProjectOnServer,
 } from './apiClient.ts'
 
@@ -213,4 +216,102 @@ export async function runServerPrintValidation(): Promise<ProjectValidationRespo
   const projectId = await ensureBackendDraftProject()
   const { surfaces } = useDesignStore.getState()
   return validateProjectOnServer(projectId, surfaces)
+}
+
+/**
+ * Trigger real AI background removal (rembg) for an original artwork on the given surface.
+ * Uses explicit AIOperationContext so switching activeSurface never invalidates or misroutes results.
+ */
+export async function runBackgroundRemovalForSurface(
+  surface: SurfaceName,
+): Promise<boolean> {
+  const state = useDesignStore.getState()
+  const placement = state.surfaces[surface]
+  const currentOp = state.aiOperations[surface]
+  if (!placement || !state.projectId || currentOp.status === 'processing') {
+    return false
+  }
+
+  const context: AIOperationContext = {
+    operationId: createOperationId(),
+    projectId: state.projectId,
+    surface,
+    sourceArtworkId: placement.activeVariantId,
+  }
+  state.startSurfaceAIOperation(context, 'remove_background', null)
+
+  try {
+    const result = await removeArtworkBackground({
+      artworkId: placement.activeVariantId,
+      projectId: context.projectId,
+      surface,
+      operationId: context.operationId,
+    })
+    return useDesignStore.getState().completeSurfaceAIOperation(context, {
+      kind: 'remove_background',
+      sourceArtwork: result.source_artwork,
+      resultArtwork: result.result_artwork,
+      scale: null,
+      dpiComparison: null,
+      qualityNotice: null,
+    })
+  } catch (err: unknown) {
+    const message =
+      err instanceof ApiClientError
+        ? err.message
+        : 'Background removal failed due to a network or server error. Please retry.'
+    useDesignStore.getState().failSurfaceAIOperation(context, message)
+    return false
+  }
+}
+
+/**
+ * Trigger real AI resolution enhancement (Real-ESRGAN v3) for an original or background_removed
+ * artwork on the given surface (including unsaved accepted background_removed variants).
+ */
+export async function runImageEnhancementForSurface(
+  surface: SurfaceName,
+  scale: UpscaleScale,
+): Promise<boolean> {
+  const state = useDesignStore.getState()
+  const placement = state.surfaces[surface]
+  const currentOp = state.aiOperations[surface]
+  if (!placement || !state.projectId || currentOp.status === 'processing') {
+    return false
+  }
+
+  const context: AIOperationContext = {
+    operationId: createOperationId(),
+    projectId: state.projectId,
+    surface,
+    sourceArtworkId: placement.activeVariantId,
+  }
+  state.startSurfaceAIOperation(context, 'upscale', scale)
+
+  try {
+    const result = await upscaleArtwork({
+      artworkId: placement.activeVariantId,
+      projectId: context.projectId,
+      surface,
+      operationId: context.operationId,
+      scale,
+      physicalWidthCm: placement.widthCm,
+      physicalHeightCm: placement.heightCm,
+    })
+    return useDesignStore.getState().completeSurfaceAIOperation(context, {
+      kind: 'upscale',
+      sourceArtwork: result.source_artwork,
+      resultArtwork: result.result_artwork,
+      scale: result.scale,
+      dpiComparison: result.dpi_comparison,
+      qualityNotice: result.quality_notice,
+    })
+  } catch (err: unknown) {
+    const message =
+      err instanceof ApiClientError
+        ? err.message
+        : 'Image enhancement failed due to a network or server error. Please retry.'
+    useDesignStore.getState().failSurfaceAIOperation(context, message)
+    return false
+  }
 }

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
+import AIPreviewModal from './components/AIPreviewModal.tsx'
 import ArtworkUploader from './components/ArtworkUploader.tsx'
+import BackgroundRemover from './components/BackgroundRemover.tsx'
 import ColorPicker from './components/ColorPicker.tsx'
 import DesignEditor from './components/DesignEditor.tsx'
 import GarmentViewer from './components/GarmentViewer.tsx'
 import Header from './components/Header.tsx'
+import ImageEnhancer from './components/ImageEnhancer.tsx'
 import PreviewControls from './components/PreviewControls.tsx'
 import PrintControls from './components/PrintControls.tsx'
 import ProjectsModal from './components/ProjectsModal.tsx'
@@ -101,6 +104,8 @@ export default function App() {
           <ColorPicker />
           <SurfaceSelector />
           <ArtworkUploader />
+          <BackgroundRemover />
+          <ImageEnhancer />
         </aside>
 
         {/* Center Stage: Interactive 3D Garment Viewer + Viewport Controls */}
@@ -122,6 +127,7 @@ export default function App() {
       {projectsModalOpen && (
         <ProjectsModal onClose={() => setProjectsModalOpen(false)} />
       )}
+      <AIPreviewModal />
     </div>
   )
 }

@@ -1,10 +1,10 @@
 /**
  * Real artwork upload control for the active garment surface (FR02, FR03).
  *
- * Supports static PNG, JPEG, and WebP, preserves original uploads, shows upload
- * status/errors/retry, communicates transparency guidance honestly without claiming
- * AI background removal is active yet, and binds UploadContext so switching active
- * surfaces during upload never misroutes the uploaded image.
+ * Supports static PNG, JPEG, and WebP, preserves original uploads immutably,
+ * shows upload status/errors/retry, displays active artwork variant metadata,
+ * and binds UploadContext so switching active surfaces during upload never
+ * misroutes the uploaded image.
  */
 
 import { useRef, useState } from 'react'
@@ -149,6 +149,19 @@ export default function ArtworkUploader() {
       {placement && (
         <div className="flex flex-col gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 text-[11px] text-slate-300">
           <div className="flex items-center justify-between">
+            <span className="text-slate-400">Active Variant</span>
+            <span
+              data-testid="artwork-variant-badge"
+              className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-slate-200 uppercase"
+            >
+              {placement.activeVariantType === 'original'
+                ? 'Original'
+                : placement.activeVariantType === 'background_removed'
+                  ? 'BG Removed'
+                  : 'AI Enhanced'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
             <span className="text-slate-400">Source Pixels</span>
             <span data-testid="artwork-pixel-dimensions" className="font-mono text-white">
               {placement.pixelWidth} × {placement.pixelHeight} px
@@ -171,9 +184,8 @@ export default function ArtworkUploader() {
               data-testid="opaque-artwork-notice"
               className="mt-1 rounded border border-amber-500/35 bg-amber-950/35 p-2 text-[11px] leading-relaxed text-amber-200"
             >
-              This image has no transparent pixels. For clean printing on colored garments,
-              upload a transparent PNG. AI background removal is planned for the upcoming AI
-              processing milestone and is not active yet.
+              This image has an opaque background. Use AI Background Removal below to
+              generate a transparent PNG while keeping your original upload preserved.
             </p>
           )}
         </div>

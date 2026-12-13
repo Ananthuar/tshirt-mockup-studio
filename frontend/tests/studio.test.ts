@@ -395,3 +395,220 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
     geo.dispose()
   }
 })
+
+test('useDesignStore AI async correlation, accept/reject transitions, DPI recalculation, and undo/redo', () => {
+  const store = useDesignStore.getState()
+  store.resetToNewProject()
+  store.setGarments([SAMPLE_GARMENT])
+
+  const projectId = '22222222-2222-4222-8222-222222222299'
+  const origId = '33333333-3333-4333-8333-333333333310'
+  const bgId = '33333333-3333-4333-8333-333333333311'
+  const enhId = '33333333-3333-4333-8333-333333333312'
+  const replacementId = '33333333-3333-4333-8333-333333333313'
+
+  const draftDto: ProjectResponseDto = {
+    id: projectId,
+    garment_id: SAMPLE_GARMENT.id,
+    calibration_version: 1,
+    name: 'AI State Test',
+    garment_color: '#1D3557',
+    status: 'draft',
+    surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    artworks: [],
+    created_at: '2026-12-13T10:00:00Z',
+    updated_at: '2026-12-13T10:00:00Z',
+  }
+  store.attachDraftProject(draftDto)
+
+  // Upload opaque original (600x450) on front
+  const upCtx = { operationId: 'op-up-1', projectId, surface: 'front' as const }
+  useDesignStore.getState().startSurfaceUpload(upCtx, 'logo.jpg')
+  const attached = useDesignStore.getState().completeSurfaceUpload(upCtx, {
+    id: origId,
+    project_id: projectId,
+    parent_artwork_id: null,
+    original_artwork_id: origId,
+    processing_type: 'original',
+    width_px: 600,
+    height_px: 450,
+    has_transparency: false,
+    file_url: `/api/v1/artworks/${origId}/file`,
+    created_at: '2026-12-13T10:00:01Z',
+    context: { project_id: projectId, surface: 'front', operation_id: 'op-up-1' },
+  })
+  assert.equal(attached, true)
+
+  // Set explicit placement & rotation to verify preservation on Accept
+  useDesignStore.getState().setSurfaceNumericDimensions('front', { widthCm: 15, heightCm: 11.25 })
+  useDesignStore.getState().setSurfaceNumericTransform('front', { x: 0.42, y: 0.38, rotation: 15 })
+  const beforePlacement = useDesignStore.getState().surfaces.front!
+  const beforeVal = evaluateSurfaceValidation(beforePlacement, 'front', SAMPLE_GARMENT.surface_config)!
+  assert.equal(beforeVal.effectiveDpi, 101.6)
+
+  // Start background removal on front, then switch activeSurface to back (must NOT invalidate!)
+  const bgCtx = {
+    operationId: 'op-bg-1',
+    projectId,
+    surface: 'front' as const,
+    sourceArtworkId: origId,
+  }
+  useDesignStore.getState().startSurfaceAIOperation(bgCtx, 'remove_background', null)
+  useDesignStore.getState().setActiveSurface('back', false)
+  assert.equal(useDesignStore.getState().activeSurface, 'back')
+
+  const origMeta = {
+    id: origId,
+    project_id: projectId,
+    parent_artwork_id: null,
+    original_artwork_id: origId,
+    processing_type: 'original' as const,
+    width_px: 600,
+    height_px: 450,
+    has_transparency: false,
+    file_url: `/api/v1/artworks/${origId}/file`,
+    created_at: '2026-12-13T10:00:01Z',
+  }
+  const bgMeta = {
+    id: bgId,
+    project_id: projectId,
+    parent_artwork_id: origId,
+    original_artwork_id: origId,
+    processing_type: 'background_removed' as const,
+    width_px: 600,
+    height_px: 450,
+    has_transparency: true,
+    file_url: `/api/v1/artworks/${bgId}/file`,
+    created_at: '2026-12-13T10:00:05Z',
+  }
+
+  const bgCompleted = useDesignStore.getState().completeSurfaceAIOperation(bgCtx, {
+    kind: 'remove_background',
+    sourceArtwork: origMeta,
+    resultArtwork: bgMeta,
+    scale: null,
+    dpiComparison: null,
+    qualityNotice: null,
+  })
+  assert.equal(bgCompleted, true, 'Switching activeSurface alone must keep AI operation valid')
+  assert.equal(useDesignStore.getState().aiPreviews.front?.resultArtwork.id, bgId)
+  assert.equal(useDesignStore.getState().surfaces.front?.activeVariantId, origId, 'Preview must not auto-replace artwork before Accept')
+
+  // Reject discards preview while keeping current artwork intact
+  useDesignStore.getState().rejectSurfaceAIPreview('front')
+  assert.equal(useDesignStore.getState().aiPreviews.front, null)
+  assert.equal(useDesignStore.getState().surfaces.front?.activeVariantId, origId)
+
+  // Re-run and Accept background removal -> updates front with one undo entry, keeps placement intact
+  const bgCtx2 = { ...bgCtx, operationId: 'op-bg-2' }
+  useDesignStore.getState().startSurfaceAIOperation(bgCtx2, 'remove_background', null)
+  assert.equal(
+    useDesignStore.getState().completeSurfaceAIOperation(bgCtx2, {
+      kind: 'remove_background',
+      sourceArtwork: origMeta,
+      resultArtwork: bgMeta,
+      scale: null,
+      dpiComparison: null,
+      qualityNotice: null,
+    }),
+    true,
+  )
+  const pastLenBeforeAccept = useDesignStore.getState().past.length
+  assert.equal(useDesignStore.getState().acceptSurfaceAIPreview('front'), true)
+  const afterBg = useDesignStore.getState().surfaces.front!
+  assert.equal(afterBg.activeVariantId, bgId)
+  assert.equal(afterBg.originalAssetId, origId)
+  assert.equal(afterBg.activeVariantType, 'background_removed')
+  assert.equal(afterBg.hasTransparency, true)
+  assert.equal(afterBg.widthCm, 15)
+  assert.equal(afterBg.heightCm, 11.25)
+  assert.equal(afterBg.x, 0.42)
+  assert.equal(afterBg.y, 0.38)
+  assert.equal(afterBg.rotation, 15)
+  assert.equal(useDesignStore.getState().past.length, pastLenBeforeAccept + 1)
+
+  // Chain 2x AI enhancement on unsaved accepted background_removed variant
+  const enhCtx = {
+    operationId: 'op-enh-1',
+    projectId,
+    surface: 'front' as const,
+    sourceArtworkId: bgId,
+  }
+  const enhMeta = {
+    id: enhId,
+    project_id: projectId,
+    parent_artwork_id: bgId,
+    original_artwork_id: origId,
+    processing_type: 'enhanced' as const,
+    width_px: 1200,
+    height_px: 900,
+    has_transparency: true,
+    file_url: `/api/v1/artworks/${enhId}/file`,
+    created_at: '2026-12-13T10:00:10Z',
+  }
+  useDesignStore.getState().startSurfaceAIOperation(enhCtx, 'upscale', 2)
+  assert.equal(
+    useDesignStore.getState().completeSurfaceAIOperation(enhCtx, {
+      kind: 'upscale',
+      sourceArtwork: bgMeta,
+      resultArtwork: enhMeta,
+      scale: 2,
+      dpiComparison: null,
+      qualityNotice: 'Upscaling increases pixel resolution only.',
+    }),
+    true,
+  )
+  assert.equal(useDesignStore.getState().acceptSurfaceAIPreview('front'), true)
+  const afterEnh = useDesignStore.getState().surfaces.front!
+  assert.equal(afterEnh.activeVariantId, enhId)
+  assert.equal(afterEnh.originalAssetId, origId)
+  assert.equal(afterEnh.pixelWidth, 1200)
+  assert.equal(afterEnh.pixelHeight, 900)
+  assert.equal(afterEnh.widthCm, 15)
+  assert.equal(afterEnh.heightCm, 11.25)
+  const afterEnhVal = evaluateSurfaceValidation(afterEnh, 'front', SAMPLE_GARMENT.surface_config)!
+  assert.equal(afterEnhVal.effectiveDpi, 203.2)
+
+  // Undo restores background_removed, second undo restores original, redo restores enhanced
+  useDesignStore.getState().undo()
+  assert.equal(useDesignStore.getState().surfaces.front?.activeVariantId, bgId)
+  useDesignStore.getState().undo()
+  assert.equal(useDesignStore.getState().surfaces.front?.activeVariantId, origId)
+  useDesignStore.getState().redo()
+  assert.equal(useDesignStore.getState().surfaces.front?.activeVariantId, bgId)
+  useDesignStore.getState().redo()
+  assert.equal(useDesignStore.getState().surfaces.front?.activeVariantId, enhId)
+
+  // Stale rejection: superseding opId and source replacement invalidate older in-flight AI op
+  const staleCtx = {
+    operationId: 'op-stale',
+    projectId,
+    surface: 'front' as const,
+    sourceArtworkId: enhId,
+  }
+  useDesignStore.getState().startSurfaceAIOperation(staleCtx, 'upscale', 2)
+  const repUpCtx = { operationId: 'op-up-replace', projectId, surface: 'front' as const }
+  useDesignStore.getState().startSurfaceUpload(repUpCtx, 'new.png')
+  useDesignStore.getState().completeSurfaceUpload(repUpCtx, {
+    id: replacementId,
+    project_id: projectId,
+    parent_artwork_id: null,
+    original_artwork_id: replacementId,
+    processing_type: 'original',
+    width_px: 800,
+    height_px: 800,
+    has_transparency: true,
+    file_url: `/api/v1/artworks/${replacementId}/file`,
+    created_at: '2026-12-13T10:00:20Z',
+    context: { project_id: projectId, surface: 'front', operation_id: 'op-up-replace' },
+  })
+  const staleAccepted = useDesignStore.getState().completeSurfaceAIOperation(staleCtx, {
+    kind: 'upscale',
+    sourceArtwork: enhMeta,
+    resultArtwork: enhMeta,
+    scale: 2,
+    dpiComparison: null,
+    qualityNotice: null,
+  })
+  assert.equal(staleAccepted, false, 'Replacing source artwork must invalidate in-flight AI result')
+})
