@@ -1,9 +1,13 @@
-# Direct backend application dependencies (FastAPI + PostgreSQL Database Foundation)
+# Direct backend application dependencies (FastAPI + PostgreSQL + Image Processing)
 # Resolved complete dependency set is pinned in backend/requirements.txt.
 alembic==1.20.1
 fastapi==0.166.0
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
 psycopg[binary]==3.3.10
 pydantic==2.14.4
 pydantic-settings==2.16.4
+python-multipart==0.0.34
 SQLAlchemy==2.1.10
 uvicorn==0.56.0

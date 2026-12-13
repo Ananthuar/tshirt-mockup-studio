@@ -89,33 +89,48 @@ All core design specifications are currently at **Version 1.0**:
 
 ## Development Status
 
-- **Current Phase:** PostgreSQL and Database Foundation completed on `main` (following Frontend React/TypeScript/Tailwind/Three.js/Zustand and Backend FastAPI foundations).
+- **Current Phase:** Task 19 completed on `main` — File Storage, Image Processing, Core Project and Artwork Upload APIs, complete `GET /api/v1/health` readiness, unified error handling, local CORS, and frontend–backend connectivity verified.
 - **Implemented Foundations:**
   - Version 1.0 project specifications: [Software Requirements Specification](docs/SRS.md), [System Architecture](docs/ARCHITECTURE.md), [Database Design](docs/DATABASE.md), [REST API Specification](docs/API.md), and [Development Rules and Engineering Guidelines](docs/DEVELOPMENT_RULES.md).
-  - Frontend foundation in `frontend/` (React, TypeScript, Vite, Tailwind CSS v4, Three.js / React Three Fiber, Zustand verification slice).
-  - Backend foundation in `backend/` (Python `3.12.16`, FastAPI `0.166.0`, temporary liveness `GET /api/v1/health`, typed `pydantic-settings` config, synchronous SQLAlchemy `2.1.10` + `psycopg[binary]` `3.3.10`, all five approved core ORM models, Alembic `1.20.1` initial migration, and isolated project-local PostgreSQL `18.7` setup).
+  - Frontend foundation in `frontend/` (React, TypeScript, Vite, Tailwind CSS v4, Three.js / React Three Fiber, Zustand verification slice, and typed `apiClient` health connectivity verification).
+  - Backend foundation in `backend/` (Python `3.12.16`, FastAPI `0.166.0`, typed `pydantic-settings` config, explicit loopback CORS, unified `{ "error": { "code", "message", "details" } }` exception handlers, synchronous SQLAlchemy `2.1.10` + `psycopg[binary]` `3.3.10`, all five approved core ORM models, Alembic `1.20.1` initial migration, isolated project-local PostgreSQL `18.7`, `FileStorageService`, `ImageProcessingService` with Pillow/OpenCV headless/NumPy, full `GET /api/v1/health` readiness, core `POST/GET /api/v1/projects`, and artwork upload/retrieval endpoints).
 - **Pending Milestones:**
-  - Backend file storage (`FileStorageService`), full `GET /api/v1/health` readiness checks, and image processing foundation.
-  - Core `/api/v1` domain endpoints, 3D garment model calibration, AI compatibility testing (`rembg`, Real-ESRGAN), and mandatory pre-exposure authentication/authorization (`NFR-S5`).
+  - Approved 3D T-shirt model & size M physical garment calibration seeding (development `garments` table intentionally left unseeded until approved calibration data exists).
+  - Core customization studio UI (2D canvas editor, 3D garment viewer, surface management, project save/archive, print validation, quotation requests), AI compatibility testing (`rembg`, Real-ESRGAN), and mandatory pre-exposure authentication/authorization (`NFR-S5`).
 
 ---
 
 ## Local Development Setup and Commands
 
-All commands below assume the repository root (`tshirt-mockup-studio/`) as the current working directory. PostgreSQL and FastAPI bind strictly to IPv4 loopback (`127.0.0.1`) during isolated local development.
+All commands below assume the repository root (`tshirt-mockup-studio/`) as the current working directory. PostgreSQL, FastAPI, and Vite bind strictly to loopback (`127.0.0.1` / `localhost`) during isolated local single-user development.
 
 ### 1. Configure Local Environment Variables
 
-Copy the tracked template to a protected, gitignored local file (`chmod 600`) and replace the placeholder credentials with strong locally generated passwords:
+**Backend:** Copy the tracked template to a protected, gitignored local file (`chmod 600`) and replace placeholder credentials with strong locally generated passwords:
 
 ```bash
 cp backend/.env.example backend/.env
 chmod 600 backend/.env
 ```
 
+**Frontend (optional override):** Copy `frontend/.env.example` to `frontend/.env` if overriding the default loopback API base URL (`http://127.0.0.1:8000/api/v1`):
+
+```bash
+cp frontend/.env.example frontend/.env
+```
+
 Never commit `backend/.env` or hardcode database passwords in source files or `backend/alembic.ini`.
 
-### 2. Start and Stop PostgreSQL
+### 2. Storage Configuration, Supported Formats, and Upload Limits
+
+- **Storage Root (`STORAGE_ROOT`):** Configured in `backend/.env` (default `./storage`, resolved to gitignored `backend/storage/`). Assets are segregated into `originals/`, `background_removed/`, `enhanced/`, and isolated `tmp/` staging with strict path-containment and symlink-escape protection. Client filenames are never used as filesystem paths, and `storage_key` values are never returned by public APIs.
+- **Supported Formats:** Static **PNG** (RGB, palette, and RGBA), **JPEG**, and static **WebP** verified strictly via server-side magic bytes and full Pillow decode. Animated/multi-frame images (APNG, animated WebP, GIF) and unsupported formats (GIF, BMP, SVG, PDF, etc.) are rejected (`415 UNSUPPORTED_MEDIA_TYPE`), and corrupt/truncated payloads are rejected (`400 INVALID_IMAGE_FILE`).
+- **EXIF & Transparency:** Original uploaded bytes are preserved immutably; EXIF orientation is applied when measuring effective `width_px`/`height_px`, and `has_transparency` is `true` only when at least one pixel has `alpha < 255`.
+- **Configurable Limits (`backend/.env.example` defaults):**
+  - `MAX_UPLOAD_BYTES=15728640` (15 MiB raw upload limit → `413 FILE_TOO_LARGE`)
+  - `MAX_IMAGE_WIDTH_PX=10000`, `MAX_IMAGE_HEIGHT_PX=10000`, `MAX_IMAGE_PIXELS=40000000` (decompression-bomb / decoded pixel cap → `413 IMAGE_PIXEL_LIMIT_EXCEEDED`)
+
+### 3. Start and Stop PostgreSQL
 
 PostgreSQL `18.7` runs on demand from the isolated project-local Conda prefix (`backend/runtime/pg-env`) with data stored in `backend/pgdata` (both gitignored) — no system service or boot autostart is enabled.
 
@@ -133,7 +148,7 @@ PostgreSQL `18.7` runs on demand from the isolated project-local Conda prefix (`
   backend/runtime/pg-env/bin/pg_ctl -D backend/pgdata -m fast -w stop
   ```
 
-### 3. Run Alembic Database Migrations
+### 4. Run Alembic Database Migrations
 
 Alembic reads `DATABASE_MIGRATION_URL` (for `tshirt_studio_dev`) or `TEST_DATABASE_MIGRATION_URL` (for `tshirt_studio_test`) from `backend/.env` via `backend/alembic/env.py`:
 
@@ -150,29 +165,36 @@ Alembic reads `DATABASE_MIGRATION_URL` (for `tshirt_studio_dev`) or `TEST_DATABA
   backend/.venv/bin/alembic -c backend/alembic.ini -x target=test upgrade head
   ```
 
-### 4. Start the FastAPI Backend
+### 5. Start FastAPI and Frontend (API Connectivity)
 
-Run Uvicorn bound strictly to loopback (`127.0.0.1:8000`):
+1. Ensure PostgreSQL is running and the storage root directory exists (`mkdir -p backend/storage/{originals,background_removed,enhanced,tmp}`).
+2. **Start FastAPI (loopback-only `127.0.0.1:8000`):**
+   ```bash
+   backend/.venv/bin/python -s -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+   ```
+   Verify full readiness (`200 OK` with `status`, `database`, `storage`, `timestamp`; returns `503 SERVICE_UNHEALTHY` if PostgreSQL or storage root is unreachable):
+   ```bash
+   curl http://127.0.0.1:8000/api/v1/health
+   ```
+3. **Start Vite Frontend (loopback-only `127.0.0.1:5173`):**
+   ```bash
+   npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
+   ```
+   Allowed local CORS origins are configured explicitly via `CORS_ALLOWED_ORIGINS` (`http://localhost:5173,http://127.0.0.1:5173`; wildcard `*` is rejected).
 
-```bash
-backend/.venv/bin/python -s -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-```
+### 6. Run Automated Tests and Frontend Checks
 
-Verify the temporary liveness endpoint while running:
+- **Backend integration & regression tests** (ensure PostgreSQL is running; strictly targets `tshirt_studio_test` and temporary storage directories — never `tshirt_studio_dev`):
+  ```bash
+  PYTHONPATH=backend backend/.venv/bin/python -s -m unittest discover -s backend/tests -v
+  ```
+- **Frontend lint, TypeScript type-check, and production build:**
+  ```bash
+  npm --prefix frontend run lint
+  npm --prefix frontend run build
+  ```
 
-```bash
-curl http://127.0.0.1:8000/api/v1/health
-```
-
-### 5. Run Automated Database Foundation Tests
-
-Tests run strictly against the isolated `tshirt_studio_test` database using synthetic data only (never `tshirt_studio_dev`). Ensure PostgreSQL is started first:
-
-```bash
-PYTHONPATH=backend backend/.venv/bin/python -s -m unittest discover -s backend/tests -v
-```
-
-### 6. Back Up and Restore the Database
+### 7. Back Up and Restore the Database
 
 Create compressed logical backups inside the gitignored `backend/backups/` directory (prompting interactively for the migrator password via `-W` so credentials stay out of shell history):
 
@@ -186,7 +208,7 @@ Verify or restore into a target database using `pg_restore`:
 backend/runtime/pg-env/bin/pg_restore -h 127.0.0.1 -p 5432 -U tshirt_studio_migrator -W --clean --if-exists -d tshirt_studio_test backend/backups/<backup-file>.dump
 ```
 
-*(Note: Once `FileStorageService` is implemented, pair PostgreSQL dumps with a backup of the backend-managed binary storage root.)*
+*(Note: Pair PostgreSQL dumps with a backup of `backend/storage/` to preserve both metadata and binary artwork files together.)*
 
 ---
 

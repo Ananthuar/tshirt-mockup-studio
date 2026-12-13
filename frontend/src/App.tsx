@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import BackendConnectivityStatus from './components/BackendConnectivityStatus'
 import ThreeVerification from './components/ThreeVerification'
 import VerificationControls from './components/VerificationControls'
 import heroImg from './assets/hero.png'
@@ -42,6 +43,7 @@ function App() {
 
       <ThreeVerification />
       <VerificationControls />
+      <BackendConnectivityStatus />
 
       <section id="next-steps">
         <div id="docs">

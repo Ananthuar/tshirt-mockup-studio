@@ -24,12 +24,15 @@ from sqlalchemy import Engine, delete, inspect, select, text
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.dependencies import get_database_readiness_check, get_storage_service
 from app.core.config import Settings, get_settings, redact_database_target
 from app.db.base import Base
 from app.db.health import check_database_connectivity
 from app.db.session import create_db_engine, dispose_engine, get_db
 from app.main import app as fastapi_app
 from app.models import Artwork, Garment, Project, QuoteRequest, SurfaceDesign
+from app.services.file_storage_service import FileStorageService
+import tempfile
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALEMBIC_INI = BACKEND_DIR / "alembic.ini"
@@ -160,9 +163,32 @@ class TestConfigurationAndHealthRegression(unittest.TestCase):
             await lifespan_task
             return response_status, json.loads(response_body.decode("utf-8"))
 
-        status_code, payload = asyncio.run(_invoke_health_with_lifespan())
+        with tempfile.TemporaryDirectory() as tmp_storage:
+            temp_storage_service = FileStorageService(Path(tmp_storage))
+            temp_storage_service.ensure_storage_layout()
+            test_engine = create_db_engine(
+                get_settings().get_test_database_url(),
+                settings=get_settings(),
+                use_null_pool=True,
+            )
+            fastapi_app.dependency_overrides[get_database_readiness_check] = (
+                lambda: lambda: check_database_connectivity(test_engine, timeout_ms=2000)
+            )
+            fastapi_app.dependency_overrides[get_storage_service] = (
+                lambda: temp_storage_service
+            )
+            try:
+                status_code, payload = asyncio.run(_invoke_health_with_lifespan())
+            finally:
+                fastapi_app.dependency_overrides.clear()
+                test_engine.dispose()
+
         self.assertEqual(status_code, 200)
-        self.assertEqual(payload, {"status": "ok"})
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["database"], "ok")
+        self.assertEqual(payload["storage"], "ok")
+        self.assertIsInstance(payload["timestamp"], str)
+        self.assertTrue(str(payload["timestamp"]).endswith("Z"))
 
 
 class TestPostgreSQLAuthenticationRolesAndMigrations(unittest.TestCase):

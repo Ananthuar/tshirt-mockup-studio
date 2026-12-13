@@ -57,7 +57,15 @@ class Settings(BaseSettings):
     test_database_url: SecretStr | None = None
     test_database_migration_url: SecretStr | None = None
 
+    # Backend-managed local storage and configurable upload/image limits
     storage_root: str = "./storage"
+    max_upload_bytes: int = Field(default=15 * 1024 * 1024, ge=1024, le=100 * 1024 * 1024)
+    max_image_width_px: int = Field(default=10_000, ge=64, le=50_000)
+    max_image_height_px: int = Field(default=10_000, ge=64, le=50_000)
+    max_image_pixels: int = Field(default=40_000_000, ge=4096, le=200_000_000)
+
+    # Explicit loopback frontend CORS origins (comma-separated; wildcard '*' is rejected)
+    cors_allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     db_pool_size: int = Field(default=5, ge=1, le=20)
     db_max_overflow: int = Field(default=5, ge=0, le=20)
@@ -78,6 +86,29 @@ class Settings(BaseSettings):
         cls, value: SecretStr | None, info
     ) -> SecretStr | None:
         return _validate_psycopg_url(value, field_name=info.field_name)
+
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def validate_cors_origins(cls, value: str) -> str:
+        origins = [item.strip() for item in value.split(",") if item.strip()]
+        if not origins:
+            raise ValueError("cors_allowed_origins must specify at least one explicit origin.")
+        for origin in origins:
+            if "*" in origin:
+                raise ValueError("Wildcard CORS origins are not permitted.")
+            parsed = urlsplit(origin)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise ValueError(f"Invalid CORS origin: '{origin}'.")
+        return ",".join(origins)
+
+    def get_cors_allowed_origins(self) -> list[str]:
+        return [item.strip() for item in self.cors_allowed_origins.split(",") if item.strip()]
+
+    def get_storage_root_path(self) -> Path:
+        raw = Path(self.storage_root)
+        if not raw.is_absolute():
+            raw = BACKEND_DIR / raw
+        return raw.resolve(strict=False)
 
     def get_database_url(self) -> str:
         return self.database_url.get_secret_value()
