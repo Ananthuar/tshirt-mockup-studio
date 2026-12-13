@@ -22,6 +22,8 @@ HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 class ProjectCreateRequest(BaseModel):
     """Optional request body for POST /api/v1/projects (creates a draft project)."""
 
+    model_config = ConfigDict(extra="forbid")
+
     garment_id: uuid.UUID | None = None
     name: str = Field(default="Untitled Project", max_length=160)
     garment_color: str = Field(default="#FFFFFF")

@@ -10,7 +10,10 @@ import { useDesignStore } from '../store/useDesignStore.ts'
 import { runServerPrintValidation } from '../services/projectWorkflow.ts'
 import { ApiClientError } from '../services/apiClient.ts'
 import { SURFACE_LABELS } from '../types/design.ts'
-import { evaluateSurfaceValidation } from '../utils/printValidation.ts'
+import {
+  evaluateSurfaceValidation,
+  getLowResolutionDpiThreshold,
+} from '../utils/printValidation.ts'
 
 export default function QualityIndicator() {
   const activeSurface = useDesignStore((s) => s.activeSurface)
@@ -22,6 +25,7 @@ export default function QualityIndicator() {
   const [verifying, setVerifying] = useState(false)
 
   const validation = evaluateSurfaceValidation(placement, activeSurface, surfaceConfig)
+  const dpiThreshold = getLowResolutionDpiThreshold(surfaceConfig)
 
   const handleServerVerify = async () => {
     setVerifying(true)
@@ -128,9 +132,10 @@ export default function QualityIndicator() {
               data-testid="low-resolution-warning"
               className="rounded-lg border border-rose-500/45 bg-rose-950/45 px-2.5 py-2 text-[11px] text-rose-200"
             >
-              <strong>Low Resolution Warning:</strong> Effective DPI is below the provisional
-              150 DPI threshold. Reduce physical print size or upload a higher-resolution
-              artwork. (AI image upscaling is planned for the next milestone.)
+              <strong>Low Resolution Warning:</strong> Effective DPI is below the provisional{' '}
+              {dpiThreshold ?? 150} DPI threshold. Reduce physical print size, upload a
+              higher-resolution image, or use <strong>AI Resolution Enhance</strong> (increases
+              pixel resolution without guaranteeing recovery of lost detail).
             </div>
           )}
 

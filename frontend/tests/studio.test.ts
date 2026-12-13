@@ -16,6 +16,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  computeInitialPlacementSizeCm,
   computeRotatedOutOfBoundsPercentage,
   evaluateSurfaceValidation,
   normalizeDimensionCm,
@@ -686,4 +687,130 @@ test('serializeSurfacesToApi prepares exact 4-surface payloads for quote and exp
   assert.equal(payload.right_sleeve, null)
   assert.equal(useDesignStore.getState().localRevision, revBefore)
   assert.equal(useDesignStore.getState().hasUnsavedChanges, true)
+})
+
+test('markProjectArchived and hydrateProject invalidate stale in-flight uploads and AI ops', () => {
+  const store = useDesignStore.getState()
+  store.resetToNewProject()
+  store.setGarments([SAMPLE_GARMENT])
+
+  const projectA = '22222222-2222-4222-8222-222222222261'
+  const projectB = '22222222-2222-4222-8222-222222222262'
+  const origA = '33333333-3333-4333-8333-333333333361'
+
+  store.attachDraftProject({
+    id: projectA,
+    garment_id: SAMPLE_GARMENT.id,
+    calibration_version: 1,
+    name: 'Archive Race Test',
+    garment_color: '#F8FAFC',
+    status: 'draft',
+    surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    artworks: [],
+    created_at: '2026-12-13T10:00:00Z',
+    updated_at: '2026-12-13T10:00:00Z',
+  })
+
+  const upCtx = { operationId: 'op-arch-up', projectId: projectA, surface: 'front' as const }
+  useDesignStore.getState().startSurfaceUpload(upCtx, 'front.png')
+  assert.equal(
+    useDesignStore
+      .getState()
+      .completeSurfaceUpload(upCtx, makeUploadResponse(origA, projectA, 'front', 'op-arch-up')),
+    true,
+  )
+
+  const aiCtx = {
+    operationId: 'op-arch-ai',
+    projectId: projectA,
+    surface: 'front' as const,
+    sourceArtworkId: origA,
+  }
+  useDesignStore.getState().startSurfaceAIOperation(aiCtx, 'remove_background', null)
+
+  // Archive active project mid-AI operation
+  useDesignStore.getState().markProjectArchived(projectA)
+  assert.equal(useDesignStore.getState().projectStatus, 'archived')
+  assert.equal(useDesignStore.getState().aiOperations.front.status, 'idle')
+
+  const lateAI = useDesignStore.getState().completeSurfaceAIOperation(aiCtx, {
+    kind: 'remove_background',
+    sourceArtwork: makeUploadResponse(origA, projectA, 'front', 'op-arch-up'),
+    resultArtwork: {
+      ...makeUploadResponse('33333333-3333-4333-8333-333333333362', projectA, 'front', 'op-arch-up'),
+      parent_artwork_id: origA,
+      original_artwork_id: origA,
+      processing_type: 'background_removed',
+    },
+    scale: null,
+    dpiComparison: null,
+    qualityNotice: null,
+  })
+  assert.equal(lateAI, false, 'Archived project must reject late AI completion')
+
+  // Switching to Project B resets undo/redo history cleanly
+  useDesignStore.getState().hydrateProject({
+    id: projectB,
+    garment_id: SAMPLE_GARMENT.id,
+    calibration_version: 1,
+    name: 'Project B',
+    garment_color: '#1E293B',
+    status: 'saved',
+    surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    artworks: [],
+    created_at: '2026-12-13T11:00:00Z',
+    updated_at: '2026-12-13T11:00:00Z',
+  })
+  assert.equal(useDesignStore.getState().projectId, projectB)
+  assert.equal(useDesignStore.getState().past.length, 0)
+  assert.equal(useDesignStore.getState().future.length, 0)
+  assert.equal(useDesignStore.getState().hasUnsavedChanges, false)
+})
+
+test('garment catalog selection respects project calibration anchoring and uncalibrated fallback', () => {
+  const uncalibratedGarment: GarmentRecord = {
+    id: '11111111-1111-4111-8111-111111111122',
+    name: 'Uncalibrated Tee',
+    size: 'M',
+    calibration_version: 1,
+    model_url: 'procedural://uncalibrated-v1',
+    surface_config: {
+      calibration_status: 'uncalibrated',
+      surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    },
+  }
+
+  const store = useDesignStore.getState()
+  store.resetToNewProject()
+  store.setGarments([SAMPLE_GARMENT, uncalibratedGarment])
+  assert.equal(useDesignStore.getState().garment?.id, SAMPLE_GARMENT.id)
+
+  // Before backend project creation, switching garment is permitted
+  useDesignStore.getState().selectGarment(uncalibratedGarment.id)
+  assert.equal(useDesignStore.getState().garment?.id, uncalibratedGarment.id)
+
+  // Compute safe fallback initial placement size when garment is uncalibrated
+  const fallbackSize = computeInitialPlacementSizeCm(
+    800,
+    400,
+    'front',
+    uncalibratedGarment.surface_config,
+  )
+  assert.ok(fallbackSize.widthCm > 0 && fallbackSize.heightCm > 0)
+
+  // Once anchored to a backend project, selectGarment must not overwrite calibration
+  useDesignStore.getState().attachDraftProject({
+    id: '22222222-2222-4222-8222-222222222277',
+    garment_id: uncalibratedGarment.id,
+    calibration_version: 1,
+    name: 'Anchored Draft',
+    garment_color: '#FFFFFF',
+    status: 'draft',
+    surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    artworks: [],
+    created_at: '2026-12-13T10:00:00Z',
+    updated_at: '2026-12-13T10:00:00Z',
+  })
+  useDesignStore.getState().selectGarment(SAMPLE_GARMENT.id)
+  assert.equal(useDesignStore.getState().garment?.id, uncalibratedGarment.id)
 })

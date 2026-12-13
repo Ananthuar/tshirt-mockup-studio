@@ -203,6 +203,7 @@ export interface DesignStoreState {
   markSaveStarted: () => number
   markSaveSucceeded: (savedRevision: number, project: ProjectResponseDto) => void
   markSaveFailed: (message: string, uncertain?: boolean) => void
+  markProjectArchived: (projectId: string) => void
 
   // Actions — Surface Selection & Design Mutations (Undoable)
   setActiveSurface: (surface: SurfaceName, focusCamera?: boolean) => void
@@ -456,6 +457,19 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
     set({
       saveStatus: uncertain ? 'uncertain' : 'error',
       saveError: message,
+    }),
+
+  markProjectArchived: (projectId) =>
+    set((state) => {
+      if (state.projectId !== projectId) {
+        return {}
+      }
+      return {
+        projectStatus: 'archived',
+        uploads: createInitialUploadStatuses(),
+        aiOperations: createInitialAIOperationStatuses(),
+        aiPreviews: createInitialAIPreviews(),
+      }
     }),
 
   setActiveSurface: (surface, focusCamera = true) =>

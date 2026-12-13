@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.ai import router as ai_router
 from app.api.artworks import router as artworks_router
@@ -27,6 +28,28 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         dispose_engine()
 
 
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware adding X-Content-Type-Options: nosniff without buffering streams."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                if not any(k.lower() == b"x-content-type-options" for k, _ in headers):
+                    headers.append((b"x-content-type-options", b"nosniff"))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct the FastAPI application with explicit CORS and unified exception handlers."""
     cfg = settings if settings is not None else get_settings()
@@ -46,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     register_exception_handlers(application)
+    application.add_middleware(SecurityHeadersMiddleware)
 
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(garments_router, prefix="/api/v1")

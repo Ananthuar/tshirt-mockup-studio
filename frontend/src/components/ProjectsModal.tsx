@@ -27,6 +27,16 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && busyId === null) {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, busyId])
+
+  useEffect(() => {
     let active = true
     refreshSavedProjects()
       .catch((err: unknown) => {

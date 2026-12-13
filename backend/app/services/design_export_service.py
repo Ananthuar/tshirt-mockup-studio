@@ -8,6 +8,7 @@ from decimal import Decimal
 import io
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -67,6 +68,15 @@ def _safe_project_slug(name: str) -> str:
     return (slug[:48] or "tshirt-design").strip("-") or "tshirt-design"
 
 
+def _ascii_bitmap_label(text_value: str, *, max_len: int = 72) -> str:
+    """Normalize text for Pillow's ASCII bitmap font and clamp length to avoid visual overlap."""
+    ascii_only = text_value.encode("ascii", errors="replace").decode("ascii")
+    collapsed = " ".join(ascii_only.split())
+    if len(collapsed) > max_len:
+        return f"{collapsed[: max_len - 3]}..."
+    return collapsed
+
+
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     cleaned = hex_color.lstrip("#")
     return (int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16))
@@ -104,7 +114,7 @@ def _extract_surface_printable_cm(
     surface: SurfaceName,
 ) -> tuple[float, float, bool]:
     """Return `(printable_width_cm, printable_height_cm, is_calibrated)` for a surface."""
-    if isinstance(surface_config, dict):
+    if isinstance(surface_config, dict) and surface_config.get("calibration_status") != "uncalibrated":
         surfaces_cfg = surface_config.get("surfaces")
         if isinstance(surfaces_cfg, dict):
             cal = surfaces_cfg.get(surface)
@@ -229,12 +239,14 @@ class DesignExportService:
         luminance = 0.299 * fabric_rgb[0] + 0.587 * fabric_rgb[1] + 0.114 * fabric_rgb[2]
         guide_color = (15, 23, 42) if luminance > 150 else (226, 232, 240)
 
-        # Header band
+        # Header band (ASCII-safe truncated labels prevent bitmap font tofu boxes or swatch overlap)
+        safe_project = _ascii_bitmap_label(project_name, max_len=68)
+        safe_garment = _ascii_bitmap_label(garment_label, max_len=60)
         draw.rectangle((0, 0, sheet_w, 108), fill=(2, 6, 23))
-        draw.text((36, 22), f"VISUAL 2D MOCKUP SHEET - {project_name}", fill=(248, 250, 252))
+        draw.text((36, 22), f"VISUAL 2D MOCKUP SHEET - {safe_project}", fill=(248, 250, 252))
         draw.text(
             (36, 52),
-            f"{garment_label}  |  Garment Colour: {garment_color}  |  Calibration: {calibration_status}",
+            f"{safe_garment}  |  Garment Colour: {garment_color}  |  Calibration: {calibration_status}",
             fill=(148, 163, 184),
         )
         draw.text(
@@ -394,17 +406,24 @@ class DesignExportService:
                     else None
                 )
 
-        # Verify all referenced artworks belong to this project.
+        # Verify all referenced artworks exist and belong strictly to this project.
         for surface in SURFACE_ORDER:
             pl = placements[surface]
             if pl is not None and pl.artwork_id not in artworks_by_id:
+                other = self._db.get(Artwork, pl.artwork_id)
+                if other is not None:
+                    raise AppError(
+                        status_code=409,
+                        code="CROSS_PROJECT_ARTWORK",
+                        message=(
+                            f"Artwork '{pl.artwork_id}' on surface '{surface}' "
+                            "does not belong to this project."
+                        ),
+                    )
                 raise AppError(
-                    status_code=409,
-                    code="CROSS_PROJECT_ARTWORK",
-                    message=(
-                        f"Artwork '{pl.artwork_id}' on surface '{surface}' "
-                        "does not belong to this project."
-                    ),
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message=f"Referenced artwork on surface '{surface}' was not found.",
                 )
 
         export_format: ExportFormat = payload.export_options.format
@@ -428,7 +447,7 @@ class DesignExportService:
                     continue
 
                 artwork = artworks_by_id[pl.artwork_id]
-                printable_w, printable_h, _ = _extract_surface_printable_cm(
+                printable_w, printable_h, surface_is_calibrated = _extract_surface_printable_cm(
                     garment.surface_config, surface
                 )
                 val_result = evaluate_surface_placement(
@@ -470,6 +489,9 @@ class DesignExportService:
                     "height_px": artwork.height_px,
                     "has_transparency": artwork.has_transparency,
                     "printable_area_cm": {"width_cm": printable_w, "height_cm": printable_h},
+                    "printable_area_source": (
+                        "calibrated" if surface_is_calibrated else "uncalibrated_fallback"
+                    ),
                     "output_canvas_px": {"width_px": canvas.width, "height_px": canvas.height},
                     "position_x": float(pl.position_x),
                     "position_y": float(pl.position_y),
@@ -504,6 +526,7 @@ class DesignExportService:
             tmp_suffix = ".zip" if export_format == "print_bundle_zip" else ".png"
             tmp_fd, tmp_name = tempfile.mkstemp(prefix="tshirt_export_", suffix=tmp_suffix)
             tmp_path = Path(tmp_name)
+            fd_owned = True
 
             try:
                 if export_format == "mockup_sheet_png":
@@ -513,6 +536,7 @@ class DesignExportService:
                             code="EXPORT_RESOURCE_LIMIT_EXCEEDED",
                             message="Generated mockup PNG exceeds maximum allowed export size.",
                         )
+                    fd_owned = False
                     with open(tmp_fd, "wb") as fh:
                         fh.write(mockup_png_bytes)
                     return ExportArtifact(
@@ -522,17 +546,25 @@ class DesignExportService:
                         byte_size=len(mockup_png_bytes),
                     )
 
+                calibration_notice = (
+                    "Garment physical calibration is unavailable (status='uncalibrated'); "
+                    "surface canvases use fallback prototype bounding boxes and are NOT verified "
+                    "for commercial garment manufacturing."
+                    if calibration_status == "uncalibrated"
+                    else (
+                        "Surface printable-area dimensions and reference offsets use provisional "
+                        "size M prototype calibration and are NOT verified for commercial garment "
+                        "manufacturing without physical template verification."
+                    )
+                )
+
                 manifest = {
                     "export_version": "1.0",
                     "export_kind": "provisional_print_surface_pack",
                     "exported_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                     "export_dpi": export_dpi,
                     "calibration_status": calibration_status,
-                    "provisional_calibration_notice": (
-                        "Surface printable-area dimensions and reference offsets use provisional "
-                        "size M prototype calibration and are NOT verified for commercial garment "
-                        "manufacturing without physical template verification."
-                    ),
+                    "provisional_calibration_notice": calibration_notice,
                     "project": {
                         "id": str(project.id),
                         "name": project.name,
@@ -549,6 +581,7 @@ class DesignExportService:
                     "surfaces": surface_summaries,
                 }
 
+                fd_owned = False
                 with open(tmp_fd, "wb") as raw_fh:
                     with zipfile.ZipFile(
                         raw_fh, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
@@ -589,6 +622,11 @@ class DesignExportService:
                     byte_size=byte_size,
                 )
             except Exception:
+                if fd_owned:
+                    try:
+                        os.close(tmp_fd)
+                    except OSError:
+                        pass
                 tmp_path.unlink(missing_ok=True)
                 raise
         finally:

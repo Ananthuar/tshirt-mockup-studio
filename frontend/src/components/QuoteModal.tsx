@@ -7,7 +7,7 @@
  * pricing, or claiming emails have been sent.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ApiClientError } from '../services/apiClient.ts'
 import {
   createClientIdempotencyKey,
@@ -16,7 +16,10 @@ import {
 import { useDesignStore } from '../store/useDesignStore.ts'
 import type { QuoteResponseDto } from '../types/api.ts'
 import { SURFACE_LABELS, SURFACE_ORDER } from '../types/design.ts'
-import { evaluateSurfaceValidation } from '../utils/printValidation.ts'
+import {
+  evaluateSurfaceValidation,
+  getLowResolutionDpiThreshold,
+} from '../utils/printValidation.ts'
 
 interface QuoteModalProps {
   onClose: () => void
@@ -40,6 +43,17 @@ export default function QuoteModal({ onClose }: QuoteModalProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [errorDetails, setErrorDetails] = useState<string[]>([])
   const [submittedQuote, setSubmittedQuote] = useState<QuoteResponseDto | null>(null)
+  const dpiThreshold = getLowResolutionDpiThreshold(garment?.surface_config)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !submitting) {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, submitting])
 
   const surfaceSummary = useMemo(() => {
     return SURFACE_ORDER.map((surface) => {
@@ -63,7 +77,7 @@ export default function QuoteModal({ onClose }: QuoteModalProps) {
     const msgs: string[] = []
     if (item.validation.lowResolutionWarning === true) {
       msgs.push(
-        `${SURFACE_LABELS[item.surface]}: Low resolution (${item.validation.effectiveDpi.toFixed(2)} DPI, below provisional 150 DPI threshold).`,
+        `${SURFACE_LABELS[item.surface]}: Low resolution (${item.validation.effectiveDpi.toFixed(2)} DPI, below provisional ${dpiThreshold ?? 150} DPI threshold).`,
       )
     }
     if (

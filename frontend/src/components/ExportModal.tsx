@@ -7,7 +7,7 @@
  * mutating persisted project records.
  */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ApiClientError } from '../services/apiClient.ts'
 import { exportCurrentDesign } from '../services/projectWorkflow.ts'
 import { useDesignStore } from '../store/useDesignStore.ts'
@@ -45,6 +45,17 @@ export default function ExportModal({ onClose }: ExportModalProps) {
     byteSize: number
     mediaType: string
   } | null>(null)
+  const calibrationStatus = garment?.surface_config.calibration_status ?? 'uncalibrated'
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !exporting) {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose, exporting])
 
   const surfaceSummary = useMemo(() => {
     return SURFACE_ORDER.map((surface) => {
@@ -260,10 +271,21 @@ export default function ExportModal({ onClose }: ExportModalProps) {
         </div>
 
         <p className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
-          <strong>Provisional Calibration Notice:</strong> Exported surface dimensions use
-          provisional size M prototype calibration ({garment?.name ?? 'Classic Crew-Neck T-Shirt'}{' '}
-          v{garment?.calibration_version ?? 1}) and are not verified for commercial garment
-          manufacturing without physical template verification.
+          {calibrationStatus === 'uncalibrated' ? (
+            <>
+              <strong>Uncalibrated Garment Notice:</strong> Garment physical calibration is
+              currently unavailable ({garment?.name ?? 'Garment'} v
+              {garment?.calibration_version ?? 1}). Exported surface canvases use fallback
+              prototype bounding boxes and are not verified for commercial manufacturing.
+            </>
+          ) : (
+            <>
+              <strong>Provisional Calibration Notice:</strong> Exported surface dimensions use
+              provisional size M prototype calibration ({garment?.name ?? 'Classic Crew-Neck T-Shirt'}{' '}
+              v{garment?.calibration_version ?? 1}) and are not verified for commercial garment
+              manufacturing without physical template verification.
+            </>
+          )}
         </p>
 
         {errorMessage && (

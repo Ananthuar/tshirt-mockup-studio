@@ -9,6 +9,7 @@
 import { useRef } from 'react'
 import { useDesignStore } from '../store/useDesignStore.ts'
 import { resolveBackendAssetUrl } from '../services/apiClient.ts'
+import type { SurfaceName } from '../types/api.ts'
 import { SURFACE_LABELS } from '../types/design.ts'
 import {
   evaluateSurfaceValidation,
@@ -22,6 +23,7 @@ type CornerHandle = 'nw' | 'ne' | 'sw' | 'se'
 type ActiveGesture =
   | {
       kind: 'drag'
+      surface: SurfaceName
       startClientX: number
       startClientY: number
       startX: number
@@ -29,6 +31,7 @@ type ActiveGesture =
     }
   | {
       kind: 'resize'
+      surface: SurfaceName
       corner: CornerHandle
       startClientX: number
       startClientY: number
@@ -38,6 +41,7 @@ type ActiveGesture =
     }
   | {
       kind: 'rotate'
+      surface: SurfaceName
       centerClientX: number
       centerClientY: number
     }
@@ -75,6 +79,7 @@ export default function DesignEditor() {
     beginTransformGesture()
     gestureRef.current = {
       kind: 'drag',
+      surface: activeSurface,
       startClientX: event.clientX,
       startClientY: event.clientY,
       startX: placement.x,
@@ -94,6 +99,7 @@ export default function DesignEditor() {
     beginTransformGesture()
     gestureRef.current = {
       kind: 'resize',
+      surface: activeSurface,
       corner,
       startClientX: event.clientX,
       startClientY: event.clientY,
@@ -113,6 +119,7 @@ export default function DesignEditor() {
     beginTransformGesture()
     gestureRef.current = {
       kind: 'rotate',
+      surface: activeSurface,
       centerClientX: rect.left + placement.x * rect.width,
       centerClientY: rect.top + placement.y * rect.height,
     }
@@ -121,7 +128,7 @@ export default function DesignEditor() {
   const handlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const gesture = gestureRef.current
     const box = printableBoxRef.current
-    if (!gesture || !box || !placement || placement.isLocked) {
+    if (!gesture || !box || !placement || placement.isLocked || gesture.surface !== activeSurface) {
       return
     }
     const rect = box.getBoundingClientRect()
@@ -216,7 +223,11 @@ export default function DesignEditor() {
           </h2>
           <p className="text-[11px] text-slate-400">
             Printable area: {printableW.toFixed(1)} × {printableH.toFixed(1)} cm
-            {surfaceConfig?.calibration_status === 'provisional' ? ' (provisional)' : ''}
+            {!cal
+              ? ' (uncalibrated fallback)'
+              : surfaceConfig?.calibration_status === 'provisional'
+                ? ' (provisional)'
+                : ''}
           </p>
         </div>
 

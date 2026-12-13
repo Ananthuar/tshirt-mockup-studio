@@ -79,17 +79,24 @@ class QuotationService:
         root_ids = resolve_original_artwork_ids(project.artworks)
         garment = project.garment
 
-        # Validate all referenced artwork_ids belong strictly to this project.
+        # Validate all referenced artwork_ids exist and belong strictly to this project.
         for surface in SURFACE_ORDER:
             placement = getattr(payload.design.surfaces, surface)
             if placement is not None and placement.artwork_id not in artworks_by_id:
+                other = self._db.get(Artwork, placement.artwork_id)
+                if other is not None:
+                    raise AppError(
+                        status_code=409,
+                        code="CROSS_PROJECT_ARTWORK",
+                        message=(
+                            f"Artwork '{placement.artwork_id}' on surface '{surface}' "
+                            "does not belong to this project."
+                        ),
+                    )
                 raise AppError(
-                    status_code=409,
-                    code="CROSS_PROJECT_ARTWORK",
-                    message=(
-                        f"Artwork '{placement.artwork_id}' on surface '{surface}' "
-                        "does not belong to this project."
-                    ),
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message=f"Referenced artwork on surface '{surface}' was not found.",
                 )
 
         # Assemble authoritative immutable design_snapshot JSONB matching docs/API.md §2.9.

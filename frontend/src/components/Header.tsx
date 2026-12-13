@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import { useDesignStore } from '../store/useDesignStore.ts'
-import { saveActiveProject } from '../services/projectWorkflow.ts'
+import { loadSavedProject, saveActiveProject } from '../services/projectWorkflow.ts'
 
 interface HeaderProps {
   backendReady: boolean | null
@@ -19,6 +19,7 @@ export default function Header({
   onOpenExportModal,
   onOpenQuoteModal,
 }: HeaderProps) {
+  const projectId = useDesignStore((s) => s.projectId)
   const projectName = useDesignStore((s) => s.projectName)
   const projectStatus = useDesignStore((s) => s.projectStatus)
   const hasUnsavedChanges = useDesignStore((s) => s.hasUnsavedChanges)
@@ -32,6 +33,21 @@ export default function Header({
   const redo = useDesignStore((s) => s.redo)
 
   const [confirmingNew, setConfirmingNew] = useState(false)
+  const [reconciling, setReconciling] = useState(false)
+
+  const handleReconcileProject = async () => {
+    if (!projectId || reconciling) {
+      return
+    }
+    setReconciling(true)
+    try {
+      await loadSavedProject(projectId)
+    } catch {
+      // Keep current uncertain banner visible if backend is still unreachable.
+    } finally {
+      setReconciling(false)
+    }
+  }
 
   const handleNewProjectClick = () => {
     if (hasUnsavedChanges) {
@@ -129,6 +145,18 @@ export default function Header({
           >
             {saveError}
           </span>
+        )}
+
+        {saveStatus === 'uncertain' && projectId && (
+          <button
+            type="button"
+            data-testid="reconcile-project-button"
+            disabled={reconciling}
+            onClick={() => void handleReconcileProject()}
+            className="cursor-pointer rounded border border-amber-400/60 bg-amber-950/60 px-2 py-0.5 text-[11px] font-medium text-amber-200 hover:bg-amber-900/70 disabled:opacity-50"
+          >
+            {reconciling ? 'Reloading…' : 'Reload State'}
+          </button>
         )}
       </div>
 

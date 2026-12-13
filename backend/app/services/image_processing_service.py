@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import threading
 from typing import Literal
 import warnings
 
@@ -15,6 +16,8 @@ from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 
 ImageFile.LOAD_TRUNCATED_IMAGES = False
+# Serializes temporary adjustments to Pillow's module-global MAX_IMAGE_PIXELS across worker threads.
+_PIL_LIMIT_LOCK = threading.Lock()
 
 SupportedFormat = Literal["PNG", "JPEG", "WEBP"]
 
@@ -208,54 +211,61 @@ class ImageProcessingService:
                 message="Uploaded file is not a valid PNG, JPEG, or WebP image.",
             )
 
-        previous_limit = Image.MAX_IMAGE_PIXELS
-        # Enforce our exact pixel limit before full decode while keeping Pillow's bomb guard active.
-        Image.MAX_IMAGE_PIXELS = max(pixel_limit * 2, 1)
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-                with Image.open(file_path) as img:
-                    decoded_format = (img.format or "").upper()
-                    if decoded_format != sig_format or decoded_format not in FORMAT_TO_EXTENSION:
-                        raise AppError(
-                            status_code=415,
-                            code="UNSUPPORTED_MEDIA_TYPE",
-                            message="Only static PNG, JPEG, and WebP images are supported.",
-                        )
+            with _PIL_LIMIT_LOCK:
+                previous_limit = Image.MAX_IMAGE_PIXELS
+                # Enforce our exact pixel limit before full decode while keeping Pillow's bomb guard active.
+                Image.MAX_IMAGE_PIXELS = max(pixel_limit * 2, 1)
+                try:
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+                        with Image.open(file_path) as img:
+                            decoded_format = (img.format or "").upper()
+                            if (
+                                decoded_format != sig_format
+                                or decoded_format not in FORMAT_TO_EXTENSION
+                            ):
+                                raise AppError(
+                                    status_code=415,
+                                    code="UNSUPPORTED_MEDIA_TYPE",
+                                    message="Only static PNG, JPEG, and WebP images are supported.",
+                                )
 
-                    is_animated = bool(getattr(img, "is_animated", False))
-                    n_frames = int(getattr(img, "n_frames", 1))
-                    if is_animated or n_frames > 1:
-                        raise AppError(
-                            status_code=415,
-                            code="UNSUPPORTED_MEDIA_TYPE",
-                            message="Animated or multi-frame images are not supported.",
-                        )
+                            is_animated = bool(getattr(img, "is_animated", False))
+                            n_frames = int(getattr(img, "n_frames", 1))
+                            if is_animated or n_frames > 1:
+                                raise AppError(
+                                    status_code=415,
+                                    code="UNSUPPORTED_MEDIA_TYPE",
+                                    message="Animated or multi-frame images are not supported.",
+                                )
 
-                    raw_width, raw_height = img.size
-                    self._validate_dimensions(
-                        raw_width,
-                        raw_height,
-                        max_width_px=max_width_px,
-                        max_height_px=max_height_px,
-                        max_pixels=max_pixels,
-                    )
+                            raw_width, raw_height = img.size
+                            self._validate_dimensions(
+                                raw_width,
+                                raw_height,
+                                max_width_px=max_width_px,
+                                max_height_px=max_height_px,
+                                max_pixels=max_pixels,
+                            )
 
-                    # Force full decode to reject truncated or corrupted image streams.
-                    img.load()
-                    oriented = ImageOps.exif_transpose(img)
-                    oriented_width, oriented_height = oriented.size
-                    self._validate_dimensions(
-                        oriented_width,
-                        oriented_height,
-                        max_width_px=max_width_px,
-                        max_height_px=max_height_px,
-                        max_pixels=max_pixels,
-                    )
-                    normalized = self.normalize_mode(oriented)
-                    if oriented is not img and oriented is not normalized:
-                        oriented.close()
-                    return sig_format, normalized, byte_size
+                            # Force full decode to reject truncated or corrupted image streams.
+                            img.load()
+                            oriented = ImageOps.exif_transpose(img)
+                            oriented_width, oriented_height = oriented.size
+                            self._validate_dimensions(
+                                oriented_width,
+                                oriented_height,
+                                max_width_px=max_width_px,
+                                max_height_px=max_height_px,
+                                max_pixels=max_pixels,
+                            )
+                            normalized = self.normalize_mode(oriented)
+                            if oriented is not img and oriented is not normalized:
+                                oriented.close()
+                            return sig_format, normalized, byte_size
+                finally:
+                    Image.MAX_IMAGE_PIXELS = previous_limit
         except AppError:
             raise
         except Image.DecompressionBombError as exc:
@@ -270,8 +280,6 @@ class ImageProcessingService:
                 code="INVALID_IMAGE_FILE",
                 message="Uploaded image is corrupt, truncated, or unreadable.",
             ) from exc
-        finally:
-            Image.MAX_IMAGE_PIXELS = previous_limit
 
     def open_oriented_image(
         self,

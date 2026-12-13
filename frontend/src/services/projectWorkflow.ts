@@ -82,7 +82,6 @@ export async function uploadArtworkForSurface(
   surface: SurfaceName,
   file: File,
 ): Promise<boolean> {
-  const store = useDesignStore.getState()
   const provisionalOpId = createOperationId()
 
   let projectId: string
@@ -93,22 +92,22 @@ export async function uploadArtworkForSurface(
       err instanceof ApiClientError
         ? err.message
         : 'Unable to initialize backend project before upload.'
-    store.failSurfaceUpload(
-      { operationId: provisionalOpId, projectId: '', surface },
-      message,
-    )
-    // Surface failure directly if operationId wasn't registered yet.
-    useDesignStore.setState((s) => ({
-      uploads: {
-        ...s.uploads,
-        [surface]: {
-          status: 'error',
-          operationId: null,
-          errorMessage: message,
-          lastFileName: file.name,
+    useDesignStore.setState((s) => {
+      if (s.uploads[surface].status === 'uploading') {
+        return {}
+      }
+      return {
+        uploads: {
+          ...s.uploads,
+          [surface]: {
+            status: 'error',
+            operationId: null,
+            errorMessage: message,
+            lastFileName: file.name,
+          },
         },
-      },
-    }))
+      }
+    })
     return false
   }
 
@@ -128,6 +127,9 @@ export async function uploadArtworkForSurface(
     })
     return useDesignStore.getState().completeSurfaceUpload(context, uploaded)
   } catch (err: unknown) {
+    if (err instanceof ApiClientError && err.code === 'PROJECT_ARCHIVED') {
+      useDesignStore.getState().markProjectArchived(projectId)
+    }
     const message =
       err instanceof ApiClientError
         ? err.message
@@ -173,6 +175,12 @@ export async function saveActiveProject(): Promise<ProjectResponseDto | null> {
       return saved
     } catch (err: unknown) {
       if (err instanceof ApiClientError) {
+        if (err.code === 'PROJECT_ARCHIVED') {
+          const activeId = useDesignStore.getState().projectId
+          if (activeId) {
+            useDesignStore.getState().markProjectArchived(activeId)
+          }
+        }
         useDesignStore.getState().markSaveFailed(err.message, false)
       } else {
         // Network/timeout errors have uncertain DB commit outcome per docs/API.md §3.
@@ -262,6 +270,9 @@ export async function runBackgroundRemovalForSurface(
       qualityNotice: null,
     })
   } catch (err: unknown) {
+    if (err instanceof ApiClientError && err.code === 'PROJECT_ARCHIVED') {
+      useDesignStore.getState().markProjectArchived(context.projectId)
+    }
     const message =
       err instanceof ApiClientError
         ? err.message
@@ -313,6 +324,9 @@ export async function runImageEnhancementForSurface(
       qualityNotice: result.quality_notice,
     })
   } catch (err: unknown) {
+    if (err instanceof ApiClientError && err.code === 'PROJECT_ARCHIVED') {
+      useDesignStore.getState().markProjectArchived(context.projectId)
+    }
     const message =
       err instanceof ApiClientError
         ? err.message
@@ -339,20 +353,27 @@ export async function submitQuoteForCurrentDesign(params: {
 }): Promise<QuoteResponseDto> {
   const projectId = await ensureBackendDraftProject()
   const { garmentColor, surfaces } = useDesignStore.getState()
-  return submitProjectQuote(
-    projectId,
-    {
-      customer_name: params.customerName,
-      email: params.email,
-      quantity: params.quantity,
-      notes: params.notes,
-      design: {
-        garment_color: garmentColor,
-        surfaces: serializeSurfacesToApi(surfaces),
+  try {
+    return await submitProjectQuote(
+      projectId,
+      {
+        customer_name: params.customerName,
+        email: params.email,
+        quantity: params.quantity,
+        notes: params.notes,
+        design: {
+          garment_color: garmentColor,
+          surfaces: serializeSurfacesToApi(surfaces),
+        },
       },
-    },
-    params.idempotencyKey,
-  )
+      params.idempotencyKey,
+    )
+  } catch (err: unknown) {
+    if (err instanceof ApiClientError && err.code === 'PROJECT_ARCHIVED') {
+      useDesignStore.getState().markProjectArchived(projectId)
+    }
+    throw err
+  }
 }
 
 /**
@@ -365,16 +386,24 @@ export async function exportCurrentDesign(options: {
 }): Promise<{ filename: string; byteSize: number; mediaType: string }> {
   const projectId = await ensureBackendDraftProject()
   const { garmentColor, surfaces } = useDesignStore.getState()
-  const result = await exportProjectDesign(projectId, {
-    design: {
-      garment_color: garmentColor,
-      surfaces: serializeSurfacesToApi(surfaces),
-    },
-    export_options: {
-      format: options.format,
-      dpi: options.dpi,
-    },
-  })
+  let result: { blob: Blob; filename: string; mediaType: string }
+  try {
+    result = await exportProjectDesign(projectId, {
+      design: {
+        garment_color: garmentColor,
+        surfaces: serializeSurfacesToApi(surfaces),
+      },
+      export_options: {
+        format: options.format,
+        dpi: options.dpi,
+      },
+    })
+  } catch (err: unknown) {
+    if (err instanceof ApiClientError && err.code === 'PROJECT_ARCHIVED') {
+      useDesignStore.getState().markProjectArchived(projectId)
+    }
+    throw err
+  }
 
   if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
     const objectUrl = URL.createObjectURL(result.blob)

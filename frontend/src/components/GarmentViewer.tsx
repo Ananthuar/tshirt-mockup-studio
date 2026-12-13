@@ -10,7 +10,7 @@
  * - Never writes to Zustand inside useFrame.
  */
 
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
@@ -36,6 +36,8 @@ const TURNTABLE_RAD_PER_SEC: Record<TurntableSpeed, number> = {
   normal: 0.72,
   fast: 1.45,
 }
+
+const MAX_CACHED_ARTWORK_IMAGES = 16
 
 const SURFACE_CANVAS_SIZE: Record<SurfaceName, readonly [number, number]> = {
   front: [1024, 1365],
@@ -239,6 +241,7 @@ function TShirtScene() {
 
   const garmentGroupRef = useRef<THREE.Group | null>(null)
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
+  const inFlightImagesRef = useRef<Map<string, HTMLImageElement>>(new Map())
 
   const geometries = useMemo(() => createProceduralTShirtGeometries(), [])
   const cottonBump = useMemo(() => createCottonBumpTexture(), [])
@@ -264,6 +267,7 @@ function TShirtScene() {
   // Explicit disposal of all manually created Three.js geometries & textures on unmount.
   useEffect(() => {
     const cache = imageCacheRef.current
+    const inFlight = inFlightImagesRef.current
     return () => {
       geometries.dispose()
       cottonBump.dispose()
@@ -271,58 +275,97 @@ function TShirtScene() {
         surfaceTextures[surface].texture.dispose()
       }
       cache.clear()
+      inFlight.clear()
     }
   }, [geometries, cottonBump, surfaceTextures])
 
-  // Sync each surface independently onto its dedicated CanvasTexture.
-  const syncSurfaceTexture = (
-    surface: SurfaceName,
-    placement: SurfacePlacementState | null,
-  ) => {
-    const bundle = surfaceTextures[surface]
-    if (!placement) {
-      drawPlacementOntoCanvas(bundle, null, null, surface, surfaceConfig)
-      return
-    }
-    const resolvedUrl = resolveBackendAssetUrl(placement.fileUrl)
-    const cached = imageCacheRef.current.get(resolvedUrl)
-    if (cached && cached.complete && cached.naturalWidth > 0) {
-      drawPlacementOntoCanvas(bundle, placement, cached, surface, surfaceConfig)
-      return
-    }
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      imageCacheRef.current.set(resolvedUrl, img)
-      // Re-read latest placement slice so stale image load never overwrites newer edits.
-      const latest = useDesignStore.getState().surfaces[surface]
-      const latestCfg = useDesignStore.getState().garment?.surface_config
-      if (latest && resolveBackendAssetUrl(latest.fileUrl) === resolvedUrl) {
-        drawPlacementOntoCanvas(bundle, latest, img, surface, latestCfg)
+  // Sync each surface independently onto its dedicated CanvasTexture with in-flight
+  // deduplication and bounded LRU cache eviction to prevent duplicate fetches or leaks.
+  const syncSurfaceTexture = useCallback(
+    (surface: SurfaceName, placement: SurfacePlacementState | null) => {
+      const bundle = surfaceTextures[surface]
+      if (!placement) {
+        drawPlacementOntoCanvas(bundle, null, null, surface, surfaceConfig)
+        return
       }
-    }
-    img.src = resolvedUrl
-  }
+      const resolvedUrl = resolveBackendAssetUrl(placement.fileUrl)
+      const cache = imageCacheRef.current
+      const cached = cache.get(resolvedUrl)
+      if (cached && cached.complete && cached.naturalWidth > 0) {
+        // Refresh LRU recency on hit.
+        cache.delete(resolvedUrl)
+        cache.set(resolvedUrl, cached)
+        drawPlacementOntoCanvas(bundle, placement, cached, surface, surfaceConfig)
+        return
+      }
+      if (inFlightImagesRef.current.has(resolvedUrl)) {
+        // Image fetch already in progress; onload reads latest store state for every surface using it.
+        return
+      }
+
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      inFlightImagesRef.current.set(resolvedUrl, img)
+
+      img.onload = () => {
+        inFlightImagesRef.current.delete(resolvedUrl)
+        cache.delete(resolvedUrl)
+        cache.set(resolvedUrl, img)
+
+        // Evict oldest inactive artwork images beyond bounded cache cap.
+        const currentSurfaces = useDesignStore.getState().surfaces
+        const activeUrls = new Set<string>()
+        for (const s of SURFACE_ORDER) {
+          const p = currentSurfaces[s]
+          if (p) {
+            activeUrls.add(resolveBackendAssetUrl(p.fileUrl))
+          }
+        }
+        if (cache.size > MAX_CACHED_ARTWORK_IMAGES) {
+          for (const key of cache.keys()) {
+            if (cache.size <= MAX_CACHED_ARTWORK_IMAGES) {
+              break
+            }
+            if (!activeUrls.has(key)) {
+              cache.delete(key)
+            }
+          }
+        }
+
+        // Redraw any surface currently referencing this URL using latest store state.
+        const latestCfg = useDesignStore.getState().garment?.surface_config
+        for (const s of SURFACE_ORDER) {
+          const latest = currentSurfaces[s]
+          if (latest && resolveBackendAssetUrl(latest.fileUrl) === resolvedUrl) {
+            drawPlacementOntoCanvas(surfaceTextures[s], latest, img, s, latestCfg)
+          }
+        }
+      }
+
+      img.onerror = () => {
+        inFlightImagesRef.current.delete(resolvedUrl)
+      }
+
+      img.src = resolvedUrl
+    },
+    [surfaceConfig, surfaceTextures],
+  )
 
   useEffect(() => {
     syncSurfaceTexture('front', front)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [front, surfaceConfig])
+  }, [front, syncSurfaceTexture])
 
   useEffect(() => {
     syncSurfaceTexture('back', back)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [back, surfaceConfig])
+  }, [back, syncSurfaceTexture])
 
   useEffect(() => {
     syncSurfaceTexture('left_sleeve', leftSleeve)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leftSleeve, surfaceConfig])
+  }, [leftSleeve, syncSurfaceTexture])
 
   useEffect(() => {
     syncSurfaceTexture('right_sleeve', rightSleeve)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rightSleeve, surfaceConfig])
+  }, [rightSleeve, syncSurfaceTexture])
 
   // Smooth turntable animation directly on the Three.js Group ref (zero Zustand writes).
   useFrame((_state, delta) => {
