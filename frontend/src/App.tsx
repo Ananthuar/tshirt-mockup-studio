@@ -175,7 +175,7 @@ export default function App() {
         </aside>
 
         {/* Center Stage: Maximum-Space 3D Garment Viewport + Floating Glass Control Bar */}
-        <section className="glass-panel relative flex min-h-[480px] flex-col overflow-hidden p-1.5 lg:min-h-0">
+        <section className="glass-panel order-first relative flex min-h-[460px] flex-col overflow-hidden p-1.5 lg:order-none lg:min-h-0">
           <div className="relative min-h-0 flex-1 overflow-hidden rounded-[18px]">
             <ErrorBoundary
               fallbackTitle="3D Preview Unavailable"
@@ -201,14 +201,14 @@ export default function App() {
         </aside>
       </main>
 
-      {/* Non-blocking Floating Glass Toast Notification */}
+      {/* Non-blocking Floating Glass Toast Notification (positioned cleanly below header) */}
       {toast && (
         <div
           key={toast.id}
           data-testid="studio-toast"
           role="status"
           aria-live="polite"
-          className="animate-toast-in glass-modal fixed bottom-5 left-1/2 z-50 flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-medium text-[var(--text-primary)]"
+          className="animate-toast-in glass-modal fixed top-16 left-1/2 z-50 flex items-center gap-2.5 rounded-full px-4 py-2 text-xs font-medium text-[var(--text-primary)]"
         >
           <span
             className={`h-2 w-2 rounded-full ${

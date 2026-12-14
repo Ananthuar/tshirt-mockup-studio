@@ -1,12 +1,17 @@
 /**
- * Interactive 2D Artwork Editor for the active garment surface.
+ * Interactive 2D Artwork Editor for the active garment surface in Apple Liquid Glass styling.
  *
- * Consumes the exact same canonical Zustand surface state as GarmentViewer.
- * Supports pointer drag, corner resize (with optional aspect-ratio lock),
- * clockwise rotation handle, placement locking, and single-gesture undo snapshots.
+ * Features:
+ * - Subtle surface-matched garment silhouette behind the calibrated printable region
+ * - Crisp transparency checkerboard + garment color preview
+ * - Pointer drag with magnetic center snapping & dynamic vertical/horizontal alignment guides
+ * - High-contrast selection frame, corner resize handles (with aspect-ratio lock), and rotation handle
+ * - Quick actions: Fit to Safe Area, Center, Reset Rotation (all undoable & lock-aware)
+ * - Keyboard Arrow nudging (Shift+Arrow for larger steps) when stage is focused
+ * - Shares exact canonical Zustand state with GarmentViewer, PrintControls, Quote, and Export
  */
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { useDesignStore } from '../store/useDesignStore.ts'
 import { resolveBackendAssetUrl } from '../services/apiClient.ts'
 import type { SurfaceName } from '../types/api.ts'
@@ -17,8 +22,13 @@ import {
   normalizeDimensionCm,
   normalizeRotationDeg,
 } from '../utils/printValidation.ts'
+import { CenterIcon, FitIcon, LockIcon, RotateResetIcon } from './Icons.tsx'
 
 type CornerHandle = 'nw' | 'ne' | 'sw' | 'se'
+
+const CENTER_SNAP_THRESHOLD = 0.025
+const NUDGE_STEP = 0.005
+const NUDGE_STEP_LARGE = 0.025
 
 type ActiveGesture =
   | {
@@ -46,6 +56,83 @@ type ActiveGesture =
       centerClientY: number
     }
 
+function GarmentSilhouetteBackdrop({
+  surface,
+  garmentColor,
+}: {
+  surface: SurfaceName
+  garmentColor: string
+}) {
+  const isSleeve = surface === 'left_sleeve' || surface === 'right_sleeve'
+  const isBack = surface === 'back'
+
+  if (isSleeve) {
+    return (
+      <svg
+        aria-hidden="true"
+        data-testid="editor-garment-silhouette"
+        viewBox="0 0 240 240"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+      >
+        <path
+          d={
+            surface === 'left_sleeve'
+              ? 'M 42 26 C 95 16, 152 24, 198 54 L 222 198 C 170 218, 92 218, 34 196 L 26 62 C 26 42, 32 30, 42 26 Z'
+              : 'M 198 26 C 145 16, 88 24, 42 54 L 18 198 C 70 218, 148 218, 206 196 L 214 62 C 214 42, 208 30, 198 26 Z'
+          }
+          fill={garmentColor}
+          fillOpacity="0.28"
+          stroke="currentColor"
+          strokeOpacity="0.22"
+          strokeWidth="1.5"
+        />
+        <line
+          x1="34"
+          y1="184"
+          x2="212"
+          y2="184"
+          stroke="currentColor"
+          strokeOpacity="0.16"
+          strokeDasharray="4 4"
+          strokeWidth="1"
+        />
+      </svg>
+    )
+  }
+
+  return (
+    <svg
+      aria-hidden="true"
+      data-testid="editor-garment-silhouette"
+      viewBox="0 0 320 360"
+      className="pointer-events-none absolute inset-0 h-full w-full opacity-60"
+    >
+      {/* Tailored crew-neck T-shirt front or back silhouette framing the printable box */}
+      <path
+        d={
+          isBack
+            ? 'M 122 18 Q 160 30 198 18 L 252 38 L 308 118 L 268 144 L 244 106 L 244 344 Q 160 352 76 344 L 76 106 L 52 144 L 12 118 L 68 38 Z'
+            : 'M 120 18 Q 160 54 200 18 L 252 38 L 308 118 L 268 144 L 244 106 L 244 344 Q 160 352 76 344 L 76 106 L 52 144 L 12 118 L 68 38 Z'
+        }
+        fill={garmentColor}
+        fillOpacity="0.26"
+        stroke="currentColor"
+        strokeOpacity="0.24"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      {/* Subtle ribbed collar inner outline */}
+      <path
+        d={isBack ? 'M 124 23 Q 160 35 196 23' : 'M 123 23 Q 160 60 197 23'}
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity="0.24"
+        strokeWidth="1.4"
+      />
+    </svg>
+  )
+}
+
 export default function DesignEditor() {
   const activeSurface = useDesignStore((s) => s.activeSurface)
   const placement = useDesignStore((s) => s.surfaces[s.activeSurface])
@@ -56,9 +143,16 @@ export default function DesignEditor() {
     (s) => s.updateSurfaceTransformLive,
   )
   const commitTransformGesture = useDesignStore((s) => s.commitTransformGesture)
+  const centerSurfaceArtwork = useDesignStore((s) => s.centerSurfaceArtwork)
+  const fitSurfaceArtwork = useDesignStore((s) => s.fitSurfaceArtwork)
+  const resetSurfaceRotation = useDesignStore((s) => s.resetSurfaceRotation)
+  const nudgeSurfaceArtwork = useDesignStore((s) => s.nudgeSurfaceArtwork)
 
   const printableBoxRef = useRef<HTMLDivElement | null>(null)
   const gestureRef = useRef<ActiveGesture | null>(null)
+  const [snapXActive, setSnapXActive] = useState(false)
+  const [snapYActive, setSnapYActive] = useState(false)
+  const [isRotating, setIsRotating] = useState(false)
 
   const cal = getSurfaceCalibration(surfaceConfig, activeSurface)
   const printableW = cal ? cal.printable_width_cm : activeSurface.includes('sleeve') ? 10 : 30
@@ -117,6 +211,7 @@ export default function DesignEditor() {
     event.currentTarget.setPointerCapture(event.pointerId)
     const rect = printableBoxRef.current.getBoundingClientRect()
     beginTransformGesture()
+    setIsRotating(true)
     gestureRef.current = {
       kind: 'rotate',
       surface: activeSurface,
@@ -139,10 +234,24 @@ export default function DesignEditor() {
     if (gesture.kind === 'drag') {
       const dx = (event.clientX - gesture.startClientX) / rect.width
       const dy = (event.clientY - gesture.startClientY) / rect.height
-      updateSurfaceTransformLive(activeSurface, {
-        x: Number((gesture.startX + dx).toFixed(4)),
-        y: Number((gesture.startY + dy).toFixed(4)),
-      })
+      let nextX = Number((gesture.startX + dx).toFixed(4))
+      let nextY = Number((gesture.startY + dy).toFixed(4))
+
+      // Magnetic center snapping (hold Alt to temporarily bypass snap)
+      if (!event.altKey && Math.abs(nextX - 0.5) <= CENTER_SNAP_THRESHOLD) {
+        nextX = 0.5
+        setSnapXActive(true)
+      } else {
+        setSnapXActive(false)
+      }
+      if (!event.altKey && Math.abs(nextY - 0.5) <= CENTER_SNAP_THRESHOLD) {
+        nextY = 0.5
+        setSnapYActive(true)
+      } else {
+        setSnapYActive(false)
+      }
+
+      updateSurfaceTransformLive(activeSurface, { x: nextX, y: nextY })
       return
     }
 
@@ -186,10 +295,14 @@ export default function DesignEditor() {
     if (gesture.kind === 'rotate') {
       const dx = event.clientX - gesture.centerClientX
       const dy = event.clientY - gesture.centerClientY
-      // 0 deg = straight up (-Y), clockwise positive.
       const rad = Math.atan2(dy, dx) + Math.PI / 2
       const deg = (rad * 180) / Math.PI
-      const snapped = event.shiftKey ? Math.round(deg / 15) * 15 : Number(deg.toFixed(1))
+      // Snap to 15° with Shift, or lightly magnetically snap within 2° of upright 0°
+      let snapped = event.shiftKey ? Math.round(deg / 15) * 15 : Number(deg.toFixed(1))
+      const norm = normalizeRotationDeg(snapped)
+      if (!event.shiftKey && (norm < 2 || norm > 358)) {
+        snapped = 0
+      }
       updateSurfaceTransformLive(activeSurface, {
         rotation: normalizeRotationDeg(snapped),
       })
@@ -204,29 +317,54 @@ export default function DesignEditor() {
       event.currentTarget.releasePointerCapture(event.pointerId)
     }
     gestureRef.current = null
+    setSnapXActive(false)
+    setSnapYActive(false)
+    setIsRotating(false)
     commitTransformGesture()
   }
 
+  const handleStageKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!placement || placement.isLocked) {
+      return
+    }
+    const step = event.shiftKey ? NUDGE_STEP_LARGE : NUDGE_STEP
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      nudgeSurfaceArtwork(activeSurface, -step, 0)
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      nudgeSurfaceArtwork(activeSurface, step, 0)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      nudgeSurfaceArtwork(activeSurface, 0, -step)
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      nudgeSurfaceArtwork(activeSurface, 0, step)
+    }
+  }
+
   const isSquareSurface = printableW === printableH
-  const boxMaxWidth = isSquareSurface ? 240 : 225
+  const boxMaxWidth = isSquareSurface ? 204 : 186
+  const isCenteredX = placement !== null && Math.abs(placement.x - 0.5) < 0.001
+  const isCenteredY = placement !== null && Math.abs(placement.y - 0.5) < 0.001
 
   return (
     <section
       data-testid="design-editor"
       aria-label={`2D Design Editor — ${SURFACE_LABELS[activeSurface]}`}
-      className="flex flex-col gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/90 p-3.5"
+      className="glass-panel flex flex-col gap-2.5 p-3.5"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-start justify-between gap-2">
         <div>
-          <h2 className="text-xs font-semibold tracking-wider text-slate-200 uppercase">
-            2D Print Editor · {SURFACE_LABELS[activeSurface]}
+          <h2 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            2D Editor · {SURFACE_LABELS[activeSurface]}
           </h2>
-          <p className="text-[11px] text-slate-400">
-            Printable area: {printableW.toFixed(1)} × {printableH.toFixed(1)} cm
+          <p className="tabular-nums text-[11px] text-[var(--text-secondary)]">
+            {printableW.toFixed(1)} × {printableH.toFixed(1)} cm
             {!cal
-              ? ' (uncalibrated fallback)'
+              ? ' (uncalibrated)'
               : surfaceConfig?.calibration_status === 'provisional'
-                ? ' (provisional)'
+                ? ' · provisional'
                 : ''}
           </p>
         </div>
@@ -234,17 +372,65 @@ export default function DesignEditor() {
         {placement?.isLocked && (
           <span
             data-testid="editor-locked-badge"
-            className="rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--warn-text)]"
           >
-            Locked
+            <LockIcon className="h-3 w-3" />
+            <span>Locked</span>
           </span>
         )}
       </div>
 
-      {/* Calibrated 2D stage with subtle outer apron so out-of-bounds artwork stays visible */}
-      <div className="relative flex flex-col items-center justify-center overflow-hidden rounded-lg border border-slate-800 bg-slate-950/90 px-4 py-5 select-none">
-        {/* Garment reference guide line */}
-        <div className="mb-2 flex w-full max-w-[260px] items-center justify-between text-[10px] text-slate-400">
+      {/* Quick Action Bar: Fit, Center, Reset Rotation */}
+      {placement && (
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            data-testid="fit-artwork-button"
+            disabled={placement.isLocked}
+            onClick={() => fitSurfaceArtwork(activeSurface)}
+            title="Fit artwork proportionally inside the safe printable zone"
+            className="glass-btn flex cursor-pointer items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <FitIcon className="h-3 w-3" />
+            <span>Fit</span>
+          </button>
+          <button
+            type="button"
+            data-testid="editor-center-button"
+            disabled={placement.isLocked}
+            onClick={() => centerSurfaceArtwork(activeSurface)}
+            title="Center artwork horizontally and vertically"
+            className="glass-btn flex cursor-pointer items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <CenterIcon className="h-3 w-3" />
+            <span>Center</span>
+          </button>
+          <button
+            type="button"
+            data-testid="reset-rotation-button"
+            disabled={placement.isLocked || placement.rotation === 0}
+            onClick={() => resetSurfaceRotation(activeSurface)}
+            title="Reset artwork rotation to 0°"
+            className="glass-btn flex cursor-pointer items-center justify-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-medium disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <RotateResetIcon className="h-3 w-3" />
+            <span>0°</span>
+          </button>
+        </div>
+      )}
+
+      {/* Calibrated 2D stage with subtle garment silhouette behind the printable region */}
+      <div
+        data-testid="design-editor-stage"
+        tabIndex={0}
+        onKeyDown={handleStageKeyDown}
+        aria-label={`2D print stage for ${SURFACE_LABELS[activeSurface]}. Use arrow keys to nudge artwork when focused.`}
+        className="glass-inset relative flex flex-col items-center justify-center overflow-hidden rounded-2xl px-4 py-4 text-[var(--text-secondary)] select-none focus:ring-2 focus:ring-[var(--accent)] focus:outline-none"
+      >
+        <GarmentSilhouetteBackdrop surface={activeSurface} garmentColor={garmentColor} />
+
+        {/* Garment reference guide strip */}
+        <div className="relative z-10 mb-2 flex w-full max-w-[244px] items-center justify-between text-[10px] font-medium text-[var(--text-muted)]">
           <span>{refLabel}</span>
           <span>Center X: 0 cm</span>
         </div>
@@ -252,29 +438,48 @@ export default function DesignEditor() {
         <div
           ref={printableBoxRef}
           data-testid="printable-area-box"
-          className={`relative overflow-visible rounded-sm border-2 border-dashed transition-colors ${
+          className={`checkerboard-surface relative z-10 overflow-visible rounded-md border-[1.5px] border-dashed transition-colors ${
             isOutOfBounds
-              ? 'border-amber-400 shadow-[0_0_0_1px_rgba(251,191,36,0.3)]'
-              : 'border-sky-400/75'
+              ? 'border-amber-500 shadow-[0_0_0_2px_rgba(245,158,11,0.22)]'
+              : 'border-[var(--accent)]/75 shadow-[0_4px_16px_rgba(15,23,42,0.08)]'
           }`}
           style={{
             width: `${boxMaxWidth}px`,
             aspectRatio: `${printableW} / ${printableH}`,
-            backgroundColor: garmentColor,
-            backgroundImage:
-              'linear-gradient(45deg, rgba(148,163,184,0.16) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.16) 75%), linear-gradient(45deg, rgba(148,163,184,0.16) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.16) 75%)',
-            backgroundSize: '16px 16px',
-            backgroundPosition: '0 0, 8px 8px',
           }}
         >
-          {/* Center crosshairs */}
-          <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-sky-300/25" />
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-sky-300/25" />
+          {/* Subtle garment color tint layered over checkerboard so both fabric color & alpha stay clear */}
+          <div
+            className="pointer-events-none absolute inset-0 rounded-[4px]"
+            style={{ backgroundColor: garmentColor, opacity: 0.42 }}
+          />
+
+          {/* Center alignment guides — illuminate sharply when magnetically snapped or centered */}
+          <div
+            data-testid="snap-guide-vertical"
+            className={`pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 transition-all duration-100 ${
+              snapXActive
+                ? 'w-[1.5px] bg-[var(--accent)] shadow-[0_0_6px_rgba(0,113,227,0.65)]'
+                : isCenteredX
+                  ? 'w-px bg-[var(--accent)]/45'
+                  : 'w-px bg-[var(--text-muted)]/22'
+            }`}
+          />
+          <div
+            data-testid="snap-guide-horizontal"
+            className={`pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 transition-all duration-100 ${
+              snapYActive
+                ? 'h-[1.5px] bg-[var(--accent)] shadow-[0_0_6px_rgba(0,113,227,0.65)]'
+                : isCenteredY
+                  ? 'h-px bg-[var(--accent)]/45'
+                  : 'h-px bg-[var(--text-muted)]/22'
+            }`}
+          />
 
           {!placement && (
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-4 text-center">
-              <p className="rounded-md bg-slate-950/75 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-xs">
-                Upload artwork to customize {SURFACE_LABELS[activeSurface].toLowerCase()}
+              <p className="glass-panel rounded-full px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)]">
+                Upload artwork for {SURFACE_LABELS[activeSurface].toLowerCase()}
               </p>
             </div>
           )}
@@ -286,10 +491,10 @@ export default function DesignEditor() {
               onPointerMove={handlePointerMove}
               onPointerUp={endGesture}
               onPointerCancel={endGesture}
-              className={`absolute touch-none border ${
+              className={`absolute touch-none border-[1.5px] ${
                 placement.isLocked
-                  ? 'cursor-not-allowed border-amber-400/80'
-                  : 'cursor-move border-emerald-400 ring-1 ring-emerald-400/40'
+                  ? 'cursor-not-allowed border-amber-500/90'
+                  : 'cursor-move border-[var(--accent)] shadow-[0_0_0_1px_rgba(255,255,255,0.6)]'
               }`}
               style={{
                 left: `${placement.x * 100}%`,
@@ -308,30 +513,38 @@ export default function DesignEditor() {
 
               {!placement.isLocked && (
                 <>
-                  {/* Rotation stem & handle */}
-                  <div className="pointer-events-none absolute -top-6 left-1/2 h-6 w-px -translate-x-1/2 bg-emerald-400" />
+                  {/* Rotation stem & tactile circular handle */}
+                  <div className="pointer-events-none absolute -top-5 left-1/2 h-5 w-[1.5px] -translate-x-1/2 bg-[var(--accent)]" />
                   <button
                     type="button"
                     data-testid="editor-rotate-handle"
                     aria-label="Rotate artwork"
-                    title="Drag to rotate (hold Shift to snap 15°)"
+                    title="Drag to rotate (hold Shift for 15° steps)"
                     onPointerDown={startRotate}
                     onPointerMove={handlePointerMove}
                     onPointerUp={endGesture}
                     onPointerCancel={endGesture}
-                    className="absolute -top-8 left-1/2 h-4 w-4 -translate-x-1/2 cursor-grab rounded-full border-2 border-slate-950 bg-emerald-400 shadow active:cursor-grabbing"
-                  />
+                    className="absolute -top-8 left-1/2 flex h-4 w-4 -translate-x-1/2 cursor-grab items-center justify-center rounded-full border-2 border-[var(--accent)] bg-white shadow-md transition hover:scale-110 active:cursor-grabbing"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                  </button>
 
-                  {/* Four corner resize handles */}
+                  {isRotating && (
+                    <span className="pointer-events-none tabular-nums absolute -top-13 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-white shadow">
+                      {placement.rotation.toFixed(0)}°
+                    </span>
+                  )}
+
+                  {/* Four crisp circular corner resize handles */}
                   {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => {
                     const posClass =
                       corner === 'nw'
-                        ? '-top-1.5 -left-1.5 cursor-nwse-resize'
+                        ? '-top-2 -left-2 cursor-nwse-resize'
                         : corner === 'ne'
-                          ? '-top-1.5 -right-1.5 cursor-nesw-resize'
+                          ? '-top-2 -right-2 cursor-nesw-resize'
                           : corner === 'sw'
-                            ? '-bottom-1.5 -left-1.5 cursor-nesw-resize'
-                            : '-bottom-1.5 -right-1.5 cursor-nwse-resize'
+                            ? '-bottom-2 -left-2 cursor-nesw-resize'
+                            : '-bottom-2 -right-2 cursor-nwse-resize'
                     return (
                       <button
                         key={corner}
@@ -342,7 +555,7 @@ export default function DesignEditor() {
                         onPointerMove={handlePointerMove}
                         onPointerUp={endGesture}
                         onPointerCancel={endGesture}
-                        className={`absolute h-3 w-3 rounded-xs border border-slate-950 bg-white shadow ${posClass}`}
+                        className={`absolute h-3.5 w-3.5 rounded-full border-2 border-[var(--accent)] bg-white shadow-sm transition hover:scale-125 ${posClass}`}
                       />
                     )
                   })}
@@ -352,11 +565,11 @@ export default function DesignEditor() {
           )}
         </div>
 
-        <p className="mt-2.5 text-[11px] text-slate-400">
+        <p className="relative z-10 mt-2.5 text-center text-[10px] text-[var(--text-muted)]">
           {placement
             ? placement.isLocked
-              ? 'Unlock placement in Print Controls to drag, resize, or rotate.'
-              : 'Drag to position · Corner handles to resize · Top handle to rotate'
+              ? 'Unlock placement below to drag, resize, rotate, or nudge.'
+              : 'Drag to snap center · Arrow keys nudge (Shift = 5×) · Alt skips snap'
             : 'Normalized coordinates (0, 0) top-left → (1, 1) bottom-right'}
         </p>
       </div>

@@ -966,3 +966,78 @@ test('spherical camera transitions orbit smoothly across all 12 surface pairs, 1
   )
   assert.ok(resetEnd.position.distanceTo(resetEnd.target) >= CAMERA_MIN_DISTANCE)
 })
+
+test('2D editor quick actions (fit, reset rotation, keyboard nudge) and frontend theme/toast respect locks, calibration, and undo history', () => {
+  const store = useDesignStore.getState()
+  store.resetToNewProject()
+  store.setGarments([SAMPLE_GARMENT])
+
+  const projectId = '22222222-2222-4222-8222-222222222288'
+  store.attachDraftProject({
+    id: projectId,
+    garment_id: SAMPLE_GARMENT.id,
+    calibration_version: 1,
+    name: 'Editor Polish Test',
+    garment_color: '#F8FAFC',
+    status: 'draft',
+    surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    artworks: [],
+    created_at: '2026-12-14T10:00:00Z',
+    updated_at: '2026-12-14T10:00:00Z',
+  })
+
+  // Frontend theme toggle & toast must NOT dirty project save state or undo history
+  const initialTheme = useDesignStore.getState().theme
+  useDesignStore.getState().toggleTheme()
+  assert.notEqual(useDesignStore.getState().theme, initialTheme)
+  useDesignStore.getState().setTheme('light')
+  useDesignStore.getState().showToast('Saved test project', 'success')
+  assert.equal(useDesignStore.getState().toast?.message, 'Saved test project')
+  useDesignStore.getState().dismissToast()
+  assert.equal(useDesignStore.getState().toast, null)
+  assert.equal(useDesignStore.getState().hasUnsavedChanges, false)
+  assert.equal(useDesignStore.getState().past.length, 0)
+
+  // Place a 1200x900 (4:3) artwork on front
+  const upCtx = { operationId: 'op-ed-1', projectId, surface: 'front' as const }
+  useDesignStore.getState().startSurfaceUpload(upCtx, 'crest.png')
+  assert.equal(
+    useDesignStore
+      .getState()
+      .completeSurfaceUpload(upCtx, makeUploadResponse('33333333-3333-4333-8333-333333333381', projectId, 'front', 'op-ed-1')),
+    true,
+  )
+
+  // Offset & rotate, then verify keyboard nudge + reset rotation + fit artwork
+  useDesignStore.getState().setSurfaceNumericTransform('front', { x: 0.4, y: 0.4, rotation: 35 })
+  const pastBeforeNudge = useDesignStore.getState().past.length
+  useDesignStore.getState().nudgeSurfaceArtwork('front', 0.025, -0.005)
+  assert.equal(useDesignStore.getState().surfaces.front?.x, 0.425)
+  assert.equal(useDesignStore.getState().surfaces.front?.y, 0.395)
+  assert.equal(useDesignStore.getState().past.length, pastBeforeNudge + 1)
+
+  useDesignStore.getState().resetSurfaceRotation('front')
+  assert.equal(useDesignStore.getState().surfaces.front?.rotation, 0)
+
+  // Fit artwork scales proportionally to 88% of 30x40cm box (26.4cm wide x 19.8cm tall for 4:3) and centers
+  useDesignStore.getState().fitSurfaceArtwork('front')
+  const fitted = useDesignStore.getState().surfaces.front!
+  assert.equal(fitted.x, 0.5)
+  assert.equal(fitted.y, 0.5)
+  assert.equal(fitted.rotation, 0)
+  assert.equal(fitted.widthCm, 26.4)
+  assert.equal(fitted.heightCm, 19.8)
+
+  // Undo restores pre-fit coordinates cleanly
+  useDesignStore.getState().undo()
+  assert.equal(useDesignStore.getState().surfaces.front?.x, 0.425)
+
+  // Placement lock strictly blocks fit, reset rotation, and keyboard nudging
+  useDesignStore.getState().setSurfaceNumericTransform('front', { rotation: 20 })
+  useDesignStore.getState().toggleSurfaceLock('front')
+  useDesignStore.getState().nudgeSurfaceArtwork('front', 0.1, 0.1)
+  useDesignStore.getState().resetSurfaceRotation('front')
+  useDesignStore.getState().fitSurfaceArtwork('front')
+  assert.equal(useDesignStore.getState().surfaces.front?.x, 0.425)
+  assert.equal(useDesignStore.getState().surfaces.front?.rotation, 20)
+})

@@ -390,7 +390,7 @@ function TShirtScene({
 
   const cottonNormalScale = useMemo(() => new THREE.Vector2(0.24, 0.24), [])
   const printNormalScale = useMemo(() => new THREE.Vector2(0.14, 0.14), [])
-  const collarNormalScale = useMemo(() => new THREE.Vector2(0.54, 0.54), [])
+  const collarNormalScale = useMemo(() => new THREE.Vector2(0.26, 0.26), [])
 
   const targetPalette = useMemo(() => computeAdaptiveCottonPalette(garmentColor), [garmentColor])
   const targetColors = useMemo(

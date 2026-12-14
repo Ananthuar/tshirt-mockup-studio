@@ -134,6 +134,9 @@ export function createFabricTextureSet(): FabricTextureSet {
   cottonNormal.wrapS = THREE.RepeatWrapping
   cottonNormal.wrapT = THREE.RepeatWrapping
   cottonNormal.repeat.set(18, 18)
+  cottonNormal.generateMipmaps = true
+  cottonNormal.minFilter = THREE.LinearMipmapLinearFilter
+  cottonNormal.magFilter = THREE.LinearFilter
   cottonNormal.anisotropy = 4
   cottonNormal.needsUpdate = true
 
@@ -158,11 +161,14 @@ export function createFabricTextureSet(): FabricTextureSet {
       ribHeight[y * ribSize + x] = 0.5 + ribWave * 0.36 + fineKnit + slub
     }
   }
-  const ribNormalBytes = heightFieldToNormalData(ribHeight, ribSize, 2.35)
+  const ribNormalBytes = heightFieldToNormalData(ribHeight, ribSize, 1.55)
   const collarRibNormal = new THREE.DataTexture(ribNormalBytes, ribSize, ribSize, THREE.RGBAFormat)
   collarRibNormal.wrapS = THREE.RepeatWrapping
   collarRibNormal.wrapT = THREE.RepeatWrapping
   collarRibNormal.repeat.set(5, 1.5)
+  collarRibNormal.generateMipmaps = true
+  collarRibNormal.minFilter = THREE.LinearMipmapLinearFilter
+  collarRibNormal.magFilter = THREE.LinearFilter
   collarRibNormal.anisotropy = 4
   collarRibNormal.needsUpdate = true
 

@@ -86,17 +86,17 @@ export default function ColorPicker() {
 
       {/* Compact Circular Fabric Colour Swatches */}
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-            Fabric Colour
+        <div className="flex items-center justify-between gap-2">
+          <span className="shrink-0 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            Colour
           </span>
-          <div className="flex items-center gap-1.5 text-[11px]">
-            <span className="font-medium text-[var(--text-secondary)]">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
+            <span className="truncate font-medium text-[var(--text-secondary)]">
               {activeSwatch ? activeSwatch.label : 'Custom'}
             </span>
             <span
               data-testid="selected-garment-color"
-              className="tabular-nums font-mono text-[10px] text-[var(--text-muted)]"
+              className="tabular-nums shrink-0 font-mono text-[10px] text-[var(--text-muted)]"
             >
               {garmentColor}
             </span>
