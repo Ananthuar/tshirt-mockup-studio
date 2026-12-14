@@ -188,6 +188,16 @@ export async function fetchGarments(
   return data.items
 }
 
+export async function fetchGarment(
+  garmentId: string,
+  signal?: AbortSignal,
+): Promise<GarmentRecord> {
+  return requestJson<GarmentRecord>(`/garments/${garmentId}`, {
+    method: 'GET',
+    signal,
+  })
+}
+
 export async function createDraftProject(params: {
   garmentId?: string
   name?: string
@@ -314,13 +324,20 @@ export async function uploadProjectArtwork(params: {
 export async function validateProjectOnServer(
   projectId: string,
   surfaces: SurfacesStateMap,
+  garmentId?: string,
 ): Promise<ProjectValidationResponseDto> {
+  const body: Record<string, unknown> = {
+    surfaces: serializeSurfacesToApi(surfaces),
+  }
+  if (garmentId) {
+    body.garment_id = garmentId
+  }
   return requestJson<ProjectValidationResponseDto>(
     `/projects/${projectId}/validate`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ surfaces: serializeSurfacesToApi(surfaces) }),
+      body: JSON.stringify(body),
     },
   )
 }

@@ -49,6 +49,7 @@ class ProjectSaveRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    garment_id: uuid.UUID | None = None
     name: str = Field(max_length=160)
     garment_color: str
     surfaces: SurfacesMapInput

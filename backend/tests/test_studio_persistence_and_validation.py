@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from urllib.parse import urlsplit
 import uuid
+import zipfile
 
 from alembic import command as alembic_command
 from alembic.config import Config as AlembicConfig
@@ -29,10 +30,14 @@ from app.api.dependencies import (
 )
 from app.core.config import get_settings
 from app.db.health import check_database_connectivity
-from app.db.seed import PROVISIONAL_SIZE_M_SURFACE_CONFIG, seed_default_garment
+from app.db.seed import (
+    PROVISIONAL_SIZE_M_SURFACE_CONFIG,
+    seed_default_garment,
+    seed_default_garments,
+)
 from app.db.session import create_db_engine, get_db
 from app.main import create_app
-from app.models import Artwork, Garment, Project, QuoteRequest, SurfaceDesign
+from app.models import Artwork, Garment, IdempotencyKey, Project, QuoteRequest, SurfaceDesign
 from app.services.file_storage_service import FileStorageService
 from app.services.image_processing_service import ImageProcessingService
 from app.services.print_validation_service import (
@@ -54,6 +59,7 @@ def _assert_test_database_url(url: str) -> None:
 
 def _clean_test_tables(engine) -> None:
     with Session(engine) as session:
+        session.execute(delete(IdempotencyKey))
         session.execute(delete(QuoteRequest))
         session.execute(delete(SurfaceDesign))
         session.execute(delete(Artwork).where(Artwork.processing_type == "enhanced"))
@@ -621,6 +627,188 @@ class TestGarmentsProjectPersistenceAndValidateAPI(unittest.TestCase):
                 .all()
             )
             self.assertEqual(art_count, 2)
+
+    def test_multi_size_catalog_switching_validation_quotes_and_exports(self) -> None:
+        # 1. Idempotent multi-size seeding preserves Size M and inserts S, L, XL, XXL
+        with self.SessionLocal() as session:
+            orig_m, created_m = seed_default_garment(session)
+            self.assertTrue(created_m)
+            first_pass = seed_default_garments(session)
+            second_pass = seed_default_garments(session)
+            self.assertEqual([g.size for g, _ in first_pass], ["S", "M", "L", "XL", "XXL"])
+            self.assertEqual(
+                [created for _, created in first_pass],
+                [True, False, True, True, True],
+            )
+            self.assertEqual(
+                [created for _, created in second_pass],
+                [False, False, False, False, False],
+            )
+            by_size = {g.size: str(g.id) for g, _ in second_pass}
+            self.assertEqual(by_size["M"], str(orig_m.id))
+
+        # 2. GET /api/v1/garments returns S, M, L, XL, XXL in apparel order
+        st, _, raw = _asgi_request(self.app, "GET", "/api/v1/garments", query_string="latest_only=true")
+        self.assertEqual(st, 200)
+        catalog_items = json.loads(raw)["items"]
+        self.assertEqual([item["size"] for item in catalog_items], ["S", "M", "L", "XL", "XXL"])
+
+        # 3. Create draft on Size M and upload a 2400x1800 PNG artwork
+        st, _, raw = _asgi_request(
+            self.app,
+            "POST",
+            "/api/v1/projects",
+            body=json.dumps({"name": "Multi-Size Tee", "garment_color": "#FFFFFF"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 201)
+        proj = json.loads(raw)
+        proj_id = proj["id"]
+        self.assertEqual(proj["garment_id"], by_size["M"])
+
+        png_bytes = _make_png(2400, 1800)
+        mp_body, mp_ct = _encode_multipart(png_bytes, surface="front")
+        st, _, raw = _asgi_request(
+            self.app,
+            "POST",
+            f"/api/v1/projects/{proj_id}/artworks",
+            body=mp_body,
+            headers={"Content-Type": mp_ct},
+        )
+        self.assertEqual(st, 201)
+        art_id = json.loads(raw)["id"]
+
+        # 4. Validate a 30x22.5cm centered artwork against Size S (28cm box -> OOB!) vs Size XXL (36cm box -> 0% OOB)
+        #    without mutating persisted project.garment_id.
+        surfaces_30cm = {
+            "front": {
+                "artwork_id": art_id,
+                "position_x": 0.5,
+                "position_y": 0.5,
+                "width_cm": 30.0,
+                "height_cm": 22.5,
+                "rotation": 0.0,
+                "locked": False,
+            },
+            "back": None,
+            "left_sleeve": None,
+            "right_sleeve": None,
+        }
+        st, _, raw = _asgi_request(
+            self.app,
+            "POST",
+            f"/api/v1/projects/{proj_id}/validate",
+            body=json.dumps({"garment_id": by_size["S"], "surfaces": surfaces_30cm}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 200)
+        val_s = json.loads(raw)
+        self.assertEqual(val_s["garment_id"], by_size["S"])
+        self.assertGreater(val_s["surfaces"]["front"]["out_of_bounds_percentage"], 0.0)
+        self.assertIn("OUT_OF_BOUNDS", val_s["surfaces"]["front"]["warnings"])
+
+        st, _, raw = _asgi_request(
+            self.app,
+            "POST",
+            f"/api/v1/projects/{proj_id}/validate",
+            body=json.dumps({"garment_id": by_size["XXL"], "surfaces": surfaces_30cm}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 200)
+        val_xxl = json.loads(raw)
+        self.assertEqual(val_xxl["garment_id"], by_size["XXL"])
+        self.assertEqual(val_xxl["surfaces"]["front"]["out_of_bounds_percentage"], 0.0)
+        self.assertNotIn("OUT_OF_BOUNDS", val_xxl["surfaces"]["front"]["warnings"])
+
+        # Persisted project garment_id must still be Size M after stateless validation
+        st, _, raw = _asgi_request(self.app, "GET", f"/api/v1/projects/{proj_id}")
+        self.assertEqual(json.loads(raw)["garment_id"], by_size["M"])
+
+        # 5. Explicitly save project with Size XXL garment_id and verify reload preserves XXL
+        st, _, raw = _asgi_request(
+            self.app,
+            "PUT",
+            f"/api/v1/projects/{proj_id}",
+            body=json.dumps(
+                {
+                    "garment_id": by_size["XXL"],
+                    "name": "Multi-Size Tee XXL",
+                    "garment_color": "#111827",
+                    "surfaces": surfaces_30cm,
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 200)
+        saved_xxl = json.loads(raw)
+        self.assertEqual(saved_xxl["garment_id"], by_size["XXL"])
+
+        st, _, raw = _asgi_request(self.app, "GET", f"/api/v1/projects/{proj_id}")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw)["garment_id"], by_size["XXL"])
+
+        # 6. Submit quotation with Size S live override -> immutable snapshot records Size S without changing saved XXL project
+        st, _, raw = _asgi_request(
+            self.app,
+            "POST",
+            f"/api/v1/projects/{proj_id}/quotes",
+            body=json.dumps(
+                {
+                    "customer_name": "Jordan Lee",
+                    "email": "jordan@example.com",
+                    "quantity": 40,
+                    "notes": "Size S test run",
+                    "design": {
+                        "garment_id": by_size["S"],
+                        "garment_color": "#111827",
+                        "surfaces": surfaces_30cm,
+                    },
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json", "Idempotency-Key": "ms-quote-s-1"},
+        )
+        self.assertEqual(st, 201)
+        quote = json.loads(raw)
+        self.assertEqual(quote["design_snapshot"]["garment"]["size"], "S")
+        self.assertEqual(quote["design_snapshot"]["garment"]["garment_id"], by_size["S"])
+        self.assertGreater(
+            quote["design_snapshot"]["surfaces"]["front"]["validation"]["out_of_bounds_percentage"],
+            0.0,
+        )
+
+        # Saved project remains XXL
+        st, _, raw = _asgi_request(self.app, "GET", f"/api/v1/projects/{proj_id}")
+        self.assertEqual(json.loads(raw)["garment_id"], by_size["XXL"])
+
+        # 7. Export Size XXL 150 DPI print pack ZIP -> verifies 36x46cm canvas pixels (2126x2717 px) & XXL manifest
+        st, _, raw = _asgi_request(
+            self.app,
+            "POST",
+            f"/api/v1/projects/{proj_id}/export",
+            body=json.dumps(
+                {
+                    "design": {
+                        "garment_id": by_size["XXL"],
+                        "garment_color": "#111827",
+                        "surfaces": surfaces_30cm,
+                    },
+                    "export_options": {"format": "print_bundle_zip", "dpi": 150},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 200)
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+            manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            self.assertEqual(manifest["garment"]["size"], "XXL")
+            self.assertEqual(manifest["garment"]["garment_id"], by_size["XXL"])
+            self.assertIn("size XXL", manifest["provisional_calibration_notice"])
+            self.assertEqual(
+                manifest["surfaces"]["front"]["printable_area_cm"],
+                {"width_cm": 36.0, "height_cm": 46.0},
+            )
+            with Image.open(io.BytesIO(zf.read("surfaces/front_print_150dpi.png"))) as img:
+                self.assertEqual(img.size, (round((36.0 / 2.54) * 150), round((46.0 / 2.54) * 150)))
 
 
 if __name__ == "__main__":

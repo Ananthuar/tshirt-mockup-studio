@@ -54,6 +54,7 @@ export interface SurfacePlacementState {
 export type SurfacesStateMap = Record<SurfaceName, SurfacePlacementState | null>
 
 export interface DesignSnapshot {
+  garmentId: string | null
   garmentColor: string
   surfaces: SurfacesStateMap
 }

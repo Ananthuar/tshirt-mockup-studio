@@ -21,6 +21,7 @@ import {
   archiveProject,
   createDraftProject,
   exportProjectDesign,
+  fetchGarment,
   fetchProject,
   fetchSavedProjects,
   removeArtworkBackground,
@@ -164,6 +165,7 @@ export async function saveActiveProject(): Promise<ProjectResponseDto | null> {
       const projectId = await ensureBackendDraftProject()
       const currentState = useDesignStore.getState()
       const saved = await saveProject(projectId, {
+        garment_id: currentState.garment?.id,
         name: trimmedName,
         garment_color: currentState.garmentColor,
         surfaces: serializeSurfacesToApi(currentState.surfaces),
@@ -207,7 +209,18 @@ export async function saveActiveProject(): Promise<ProjectResponseDto | null> {
  */
 export async function loadSavedProject(projectId: string): Promise<ProjectResponseDto> {
   const loaded = await fetchProject(projectId)
-  useDesignStore.getState().hydrateProject(loaded)
+  const existingGarment = useDesignStore
+    .getState()
+    .garments.find((g) => g.id === loaded.garment_id)
+  let resolvedGarment = existingGarment ?? null
+  if (!resolvedGarment && loaded.garment_id) {
+    try {
+      resolvedGarment = await fetchGarment(loaded.garment_id)
+    } catch {
+      resolvedGarment = null
+    }
+  }
+  useDesignStore.getState().hydrateProject(loaded, resolvedGarment)
   return loaded
 }
 
@@ -228,8 +241,8 @@ export async function archiveSavedProject(projectId: string): Promise<void> {
  */
 export async function runServerPrintValidation(): Promise<ProjectValidationResponseDto> {
   const projectId = await ensureBackendDraftProject()
-  const { surfaces } = useDesignStore.getState()
-  return validateProjectOnServer(projectId, surfaces)
+  const { surfaces, garment } = useDesignStore.getState()
+  return validateProjectOnServer(projectId, surfaces, garment?.id)
 }
 
 /**
@@ -352,7 +365,7 @@ export async function submitQuoteForCurrentDesign(params: {
   idempotencyKey: string
 }): Promise<QuoteResponseDto> {
   const projectId = await ensureBackendDraftProject()
-  const { garmentColor, surfaces } = useDesignStore.getState()
+  const { garment, garmentColor, surfaces } = useDesignStore.getState()
   try {
     return await submitProjectQuote(
       projectId,
@@ -362,6 +375,7 @@ export async function submitQuoteForCurrentDesign(params: {
         quantity: params.quantity,
         notes: params.notes,
         design: {
+          garment_id: garment?.id,
           garment_color: garmentColor,
           surfaces: serializeSurfacesToApi(surfaces),
         },
@@ -385,11 +399,12 @@ export async function exportCurrentDesign(options: {
   dpi: ExportDpi
 }): Promise<{ filename: string; byteSize: number; mediaType: string }> {
   const projectId = await ensureBackendDraftProject()
-  const { garmentColor, surfaces } = useDesignStore.getState()
+  const { garment, garmentColor, surfaces } = useDesignStore.getState()
   let result: { blob: Blob; filename: string; mediaType: string }
   try {
     result = await exportProjectDesign(projectId, {
       design: {
+        garment_id: garment?.id,
         garment_color: garmentColor,
         surfaces: serializeSurfacesToApi(surfaces),
       },

@@ -95,7 +95,7 @@ All paths below use the `/api/v1` base prefix.
 
 #### `GET /api/v1/garments`
 
-- **Purpose:** List garment catalog records and their calibration metadata. Initially returns the seeded size M T-shirt record (`C1`, `C2`).
+- **Purpose:** List garment catalog records and their calibration metadata in canonical apparel size order (`S`, `M`, `L`, `XL`, `XXL`, then alphabetical). Returns all five seeded provisional flat-garment T-shirt calibrations (`S`–`XXL`, with `M` as the default initial reference, `C1`, `C2`).
 - **Related Requirements:** `FR01`, `FR06`.
 - **Query Parameters:**
   - `size` (`string`, optional): Filter by garment size (e.g., `M`).
@@ -280,6 +280,7 @@ All paths below use the `/api/v1` base prefix.
 - **Path Parameters:** `project_id` (`uuid`, required).
 - **Query Parameters:** None.
 - **Request Schema (`application/json`):**
+  - `garment_id` (`uuid`, optional): When supplied, verifies the target `garments` calibration record exists (`404 Not Found` otherwise) and atomically updates `projects.garment_id` on save without mutating any immutable `garments` rows or historical quotation snapshots.
   - `name` (`string`, required, trimmed `1..160` chars).
   - `garment_color` (`string`, required, `#RRGGBB`).
   - `surfaces` (`SurfacesMap`, required; must explicitly include `front`, `back`, `left_sleeve`, and `right_sleeve`, each either `SurfacePlacementInput` or `null`).
@@ -315,7 +316,7 @@ All paths below use the `/api/v1` base prefix.
   - `width_cm`, `height_cm` must be finite and valid **after** `ROUND_HALF_UP` rounding to 2 decimal places (`0.01 <= rounded <= 999999.99`), rejecting values that round to `0.00` or exceed `NUMERIC(8, 2)`.
   - `rotation` must be finite and normalized to `[0.0, 360.0)`.
 - **Access-Control Requirements:** Caller must be authorized to update this project (`NFR-S5`).
-- **Side Effects:** Atomically updates `projects` (`name`, `garment_color`, `status = 'saved'`, `updated_at`), upserts active `surface_designs`, and deletes `surface_designs` rows set to `null` without deleting `artworks` rows or binary files. Idempotent with respect to the intended saved design state even though `updated_at` may advance.
+- **Side Effects:** Atomically updates `projects` (`garment_id` if provided, `name`, `garment_color`, `status = 'saved'`, `updated_at`), upserts active `surface_designs`, and deletes `surface_designs` rows set to `null` without deleting `artworks` rows or binary files and without mutating `garments` calibration rows or existing `quote_requests` snapshots. Idempotent with respect to the intended saved design state even though `updated_at` may advance.
 
 #### `DELETE /api/v1/projects/{project_id}`
 
@@ -623,6 +624,7 @@ Both AI endpoints follow a **phased execution contract** (`ARCHITECTURE.md` §7.
 - **Path Parameters:** `project_id` (`uuid`, required).
 - **Query Parameters:** None.
 - **Request Schema (`application/json`, optional override):**
+  - `garment_id` (`uuid`, optional): Validates placements against the specified catalog `garments` calibration record without mutating `projects.garment_id` (supports live unsaved garment size switching).
   - `surfaces` (`SurfacesMap`, optional): Validates supplied unsaved placements when provided; validates persisted `surface_designs` when omitted.
 - **Response Schema (`200 OK`):**
   - `project_id`, `garment_id`, `calibration_version`
@@ -702,8 +704,8 @@ Both AI endpoints follow a **phased execution contract** (`ARCHITECTURE.md` §7.
 - **Path Parameters:** `project_id` (`uuid`, required).
 - **Query Parameters:** None.
 - **Request Schema (`application/json`, provisional pending `FR12` technical evaluation):**
-  - `design` (optional override object: `{ "garment_color": "#RRGGBB", "surfaces": SurfacesMap }`; if omitted, exports persisted project state).
-  - `export_options` (optional provisional object left non-finalized until export formats and 3D rendering strategy are evaluated).
+  - `design` (optional override object: `{ "garment_id": "<uuid>" (optional), "garment_color": "#RRGGBB", "surfaces": SurfacesMap }`; if omitted, exports persisted project state; `garment_id` evaluates size-specific physical canvas dimensions and manifest notices without mutating `projects.garment_id`).
+  - `export_options` (optional provisional object: `{ "format": "print_bundle_zip" | "mockup_sheet_png", "dpi": 150 | 300 }`).
 - **Response Schema (Provisional):**
   - **Option A — Synchronous Binary Download (`200 OK`):** Direct binary stream (`Content-Disposition: attachment; filename="..."`, server-determined `Content-Type`, `Cache-Control: private, no-store`), requiring no server-side export table.
   - **Option B — Provisional Asynchronous Export (`202 Accepted`):** Returns `job_id`, `job_type: "export"`, `status: "queued"`, and `poll_url`. *(How a completed asynchronous export job provides its downloadable artifact—such as a dedicated download link or export record—is an **unresolved export-specific contract** pending technical evaluation; see Section 7 and Section 12.2.)*
@@ -750,7 +752,7 @@ Both AI endpoints follow a **phased execution contract** (`ARCHITECTURE.md` §7.
   - `email` (`string`, required, valid email format, `<= 254` chars) *(provisional detailed-design field)*.
   - `quantity` (`integer`, required, `> 0`) *(provisional detailed-design field)*.
   - `notes` (`string | null`, optional) *(provisional detailed-design field)*.
-  - `design` (required object `{ "garment_color": "#RRGGBB", "surfaces": SurfacesMap }`): Current frontend design state so unsaved changes are explicitly quoted rather than silently substituting an older saved state. Provisionally allows blank-garment quotations where all four surfaces in `surfaces` are `null` (pending stakeholder confirmation); empty surfaces are explicitly represented as `null` in `design_snapshot` without inventing artwork DPI or printable-area warnings. *(Client-supplied validation fields are never trusted.)*
+  - `design` (required object `{ "garment_id": "<uuid>" (optional), "garment_color": "#RRGGBB", "surfaces": SurfacesMap }`): Current frontend design state so unsaved changes (including an unsaved garment size switch via optional `garment_id`) are explicitly captured in the immutable `design_snapshot` without mutating `projects.garment_id` or `surface_designs`. Provisionally allows blank-garment quotations where all four surfaces in `surfaces` are `null` (pending stakeholder confirmation); empty surfaces are explicitly represented as `null` in `design_snapshot` without inventing artwork DPI or printable-area warnings. *(Client-supplied validation fields are never trusted.)*
 - **Response Schema (`201 Created`):** Quotation record (`id`, `project_id`, `customer_name`, `email`, `quantity`, `notes`, `status: "submitted"`, `design_snapshot`, `created_at`).
 - **Example Request & Response (`201 Created`, Illustrative):**
   ```json

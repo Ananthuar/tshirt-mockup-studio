@@ -19,6 +19,7 @@ interface ProjectsModalProps {
 
 export default function ProjectsModal({ onClose }: ProjectsModalProps) {
   const savedProjects = useDesignStore((s) => s.savedProjects)
+  const garments = useDesignStore((s) => s.garments)
   const activeProjectId = useDesignStore((s) => s.projectId)
   const hasUnsavedChanges = useDesignStore((s) => s.hasUnsavedChanges)
   const showToast = useDesignStore((s) => s.showToast)
@@ -199,6 +200,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
               {savedProjects.map((proj) => {
                 const isCurrent = proj.id === activeProjectId
                 const isBusy = busyId === proj.id
+                const projGarment = garments.find((g) => g.id === proj.garment_id)
                 return (
                   <li
                     key={proj.id}
@@ -214,6 +216,11 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                         <p className="truncate text-sm font-medium text-[var(--text-primary)]">
                           {proj.name}
                         </p>
+                        {projGarment && (
+                          <span className="shrink-0 rounded-full border border-[var(--glass-border-strong)] bg-[var(--glass-control-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                            Size {projGarment.size}
+                          </span>
+                        )}
                         {isCurrent && (
                           <span className="rounded-full border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ok-text)]">
                             Active

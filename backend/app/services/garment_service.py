@@ -11,6 +11,16 @@ from app.core.errors import AppError
 from app.models import Garment
 from app.schemas.garment import GarmentListResponse, GarmentRecord
 
+APPAREL_SIZE_SORT_RANK: dict[str, int] = {
+    "XS": 0,
+    "S": 1,
+    "M": 2,
+    "L": 3,
+    "XL": 4,
+    "XXL": 5,
+    "3XL": 6,
+}
+
 
 class GarmentCatalogService:
     """Read-only catalog service for garments and their versioned calibrations."""
@@ -69,7 +79,15 @@ class GarmentCatalogService:
             Garment.size.asc(),
             Garment.calibration_version.desc(),
         )
-        rows = self._db.execute(stmt).scalars().all()
+        rows = list(self._db.execute(stmt).scalars().all())
+        rows.sort(
+            key=lambda row: (
+                row.name,
+                APPAREL_SIZE_SORT_RANK.get(row.size.upper(), 99),
+                row.size,
+                -row.calibration_version,
+            )
+        )
         return GarmentListResponse(
             items=[GarmentRecord.model_validate(row) for row in rows]
         )

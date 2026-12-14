@@ -38,6 +38,7 @@ import {
 } from '../src/utils/tshirtGeometry.ts'
 import { computeAdaptiveCottonPalette } from '../src/utils/fabricMaterials.ts'
 import {
+  GARMENT_SIZE_ORDER,
   PROVISIONAL_SIZE_CHART,
   buildSurfacePlanarGeometryCm,
   extractGarment3DSizeParams,
@@ -896,7 +897,7 @@ test('garment catalog selection respects project calibration anchoring and uncal
   )
   assert.ok(fallbackSize.widthCm > 0 && fallbackSize.heightCm > 0)
 
-  // Once anchored to a backend project, selectGarment must not overwrite calibration
+  // Active projects support explicit garment size/calibration switching; archived projects reject it.
   useDesignStore.getState().attachDraftProject({
     id: '22222222-2222-4222-8222-222222222277',
     garment_id: uncalibratedGarment.id,
@@ -910,7 +911,12 @@ test('garment catalog selection respects project calibration anchoring and uncal
     updated_at: '2026-12-13T10:00:00Z',
   })
   useDesignStore.getState().selectGarment(SAMPLE_GARMENT.id)
-  assert.equal(useDesignStore.getState().garment?.id, uncalibratedGarment.id)
+  assert.equal(useDesignStore.getState().garment?.id, SAMPLE_GARMENT.id)
+
+  // Archived projects strictly reject garment changes
+  useDesignStore.getState().markProjectArchived('22222222-2222-4222-8222-222222222277')
+  useDesignStore.getState().switchGarmentSize(uncalibratedGarment.id)
+  assert.equal(useDesignStore.getState().garment?.id, SAMPLE_GARMENT.id)
 })
 
 test('spherical camera transitions orbit smoothly across all 12 surface pairs, 180-deg flips, rapid retargeting, and all frame rates', () => {
@@ -1254,4 +1260,276 @@ test('garment-shaped planar coordinates and live physical measurements compute a
   assert.ok(xxlPlanar.bottomBoundaryY > sPlanar.bottomBoundaryY)
   assert.ok(xxlPlanar.printableRect.width > sPlanar.printableRect.width)
   assert.equal(extractGarment3DSizeParams(SAMPLE_GARMENT).chestWidthCm, 51)
+})
+
+test('multi-size S–XXL 3D geometry scales proportionally, and size switching preserves physical artwork cm, references, and undo/redo', () => {
+  // 1. Verify all 5 sizes produce valid, distinct, non-uniformly-proportioned hollow 3D meshes
+  const bboxBySize: Record<string, { w: number; h: number }> = {}
+  for (const size of GARMENT_SIZE_ORDER) {
+    const dims = PROVISIONAL_SIZE_CHART[size]
+    const gRec: GarmentRecord = {
+      id: `11111111-1111-4111-8111-11111111110${GARMENT_SIZE_ORDER.indexOf(size)}`,
+      name: 'Classic Crew-Neck T-Shirt',
+      size,
+      calibration_version: 1,
+      model_url: `procedural://classic-crewneck-tshirt-${size.toLowerCase()}-v1`,
+      surface_config: {
+        calibration_status: 'provisional',
+        garment_reference: {
+          size,
+          measurement_basis: 'flat_garment',
+          chest_width_cm: dims.chestWidthCm,
+          body_length_cm: dims.bodyLengthCm,
+          shoulder_width_cm: dims.shoulderWidthCm,
+          sleeve_length_cm: dims.sleeveLengthCm,
+          sleeve_opening_width_cm: dims.sleeveOpeningWidthCm,
+          collar_width_cm: dims.collarWidthCm,
+          front_collar_dip_cm: dims.frontCollarDipCm,
+          back_collar_dip_cm: dims.backCollarDipCm,
+          armhole_drop_cm: dims.armholeDropCm,
+        },
+        print_validation: { low_resolution_dpi_threshold: 150, recommended_dpi_threshold: 300 },
+        surfaces: {
+          front: {
+            label: 'Front',
+            printable_width_cm: dims.frontPrintable.widthCm,
+            printable_height_cm: dims.frontPrintable.heightCm,
+            reference_point: {
+              name: 'collar',
+              label: 'Below Front Collar',
+              origin_offset_y_cm: dims.frontPrintable.offsetBelowCollarCm,
+              center_x_cm: dims.frontPrintable.widthCm / 2,
+            },
+          },
+          back: {
+            label: 'Back',
+            printable_width_cm: dims.backPrintable.widthCm,
+            printable_height_cm: dims.backPrintable.heightCm,
+            reference_point: {
+              name: 'collar',
+              label: 'Below Back Collar',
+              origin_offset_y_cm: dims.backPrintable.offsetBelowCollarCm,
+              center_x_cm: dims.backPrintable.widthCm / 2,
+            },
+          },
+          left_sleeve: {
+            label: 'Left Sleeve',
+            printable_width_cm: dims.sleevePrintable.widthCm,
+            printable_height_cm: dims.sleevePrintable.heightCm,
+            reference_point: {
+              name: 'shoulder_seam',
+              label: 'Below Shoulder Seam',
+              origin_offset_y_cm: dims.sleevePrintable.offsetBelowShoulderCm,
+              center_x_cm: dims.sleevePrintable.widthCm / 2,
+            },
+          },
+          right_sleeve: {
+            label: 'Right Sleeve',
+            printable_width_cm: dims.sleevePrintable.widthCm,
+            printable_height_cm: dims.sleevePrintable.heightCm,
+            reference_point: {
+              name: 'shoulder_seam',
+              label: 'Below Shoulder Seam',
+              origin_offset_y_cm: dims.sleevePrintable.offsetBelowShoulderCm,
+              center_x_cm: dims.sleevePrintable.widthCm / 2,
+            },
+          },
+        },
+      },
+    }
+
+    const params = extractGarment3DSizeParams(gRec)
+    const built = createProceduralTShirtGeometries(params)
+    built.torso.computeBoundingBox()
+    const box = built.torso.boundingBox!
+    bboxBySize[size] = {
+      w: box.max.x - box.min.x,
+      h: box.max.y - box.min.y,
+    }
+    assert.ok(built.innerLining.attributes.position.count > 0)
+    assert.ok(built.sleeveCaps.attributes.position.count > 0)
+    assert.ok(built.printMeshes.front.attributes.position.count > 0)
+    built.dispose()
+  }
+
+  assert.ok(bboxBySize.XXL.w > bboxBySize.M.w && bboxBySize.M.w > bboxBySize.S.w)
+  assert.ok(bboxBySize.XXL.h > bboxBySize.M.h && bboxBySize.M.h > bboxBySize.S.h)
+
+  // 2. Build S..XXL catalog records and verify store defaults to Size M, preserves exact 20cm artwork across S <-> XXL,
+  //    preserves collar reference distance + horizontal center, warns on Size S overflow, and integrates with undo/redo.
+  const catalog: GarmentRecord[] = GARMENT_SIZE_ORDER.map((size, idx) => {
+    const dims = PROVISIONAL_SIZE_CHART[size]
+    return {
+      id: `99999999-9999-4999-8999-99999999990${idx}`,
+      name: 'Classic Crew-Neck T-Shirt',
+      size,
+      calibration_version: 1,
+      model_url: `procedural://classic-crewneck-tshirt-${size.toLowerCase()}-v1`,
+      surface_config: {
+        calibration_status: 'provisional',
+        garment_reference: {
+          size,
+          measurement_basis: 'flat_garment',
+          chest_width_cm: dims.chestWidthCm,
+          body_length_cm: dims.bodyLengthCm,
+          shoulder_width_cm: dims.shoulderWidthCm,
+          sleeve_length_cm: dims.sleeveLengthCm,
+          sleeve_opening_width_cm: dims.sleeveOpeningWidthCm,
+          collar_width_cm: dims.collarWidthCm,
+          front_collar_dip_cm: dims.frontCollarDipCm,
+          back_collar_dip_cm: dims.backCollarDipCm,
+          armhole_drop_cm: dims.armholeDropCm,
+        },
+        print_validation: { low_resolution_dpi_threshold: 150, recommended_dpi_threshold: 300 },
+        surfaces: {
+          front: {
+            label: 'Front',
+            printable_width_cm: dims.frontPrintable.widthCm,
+            printable_height_cm: dims.frontPrintable.heightCm,
+            reference_point: {
+              name: 'collar',
+              label: 'Below Front Collar',
+              origin_offset_y_cm: dims.frontPrintable.offsetBelowCollarCm,
+              center_x_cm: dims.frontPrintable.widthCm / 2,
+            },
+          },
+          back: {
+            label: 'Back',
+            printable_width_cm: dims.backPrintable.widthCm,
+            printable_height_cm: dims.backPrintable.heightCm,
+            reference_point: {
+              name: 'collar',
+              label: 'Below Back Collar',
+              origin_offset_y_cm: dims.backPrintable.offsetBelowCollarCm,
+              center_x_cm: dims.backPrintable.widthCm / 2,
+            },
+          },
+          left_sleeve: {
+            label: 'Left Sleeve',
+            printable_width_cm: dims.sleevePrintable.widthCm,
+            printable_height_cm: dims.sleevePrintable.heightCm,
+            reference_point: {
+              name: 'shoulder_seam',
+              label: 'Below Shoulder Seam',
+              origin_offset_y_cm: dims.sleevePrintable.offsetBelowShoulderCm,
+              center_x_cm: dims.sleevePrintable.widthCm / 2,
+            },
+          },
+          right_sleeve: {
+            label: 'Right Sleeve',
+            printable_width_cm: dims.sleevePrintable.widthCm,
+            printable_height_cm: dims.sleevePrintable.heightCm,
+            reference_point: {
+              name: 'shoulder_seam',
+              label: 'Below Shoulder Seam',
+              origin_offset_y_cm: dims.sleevePrintable.offsetBelowShoulderCm,
+              center_x_cm: dims.sleevePrintable.widthCm / 2,
+            },
+          },
+        },
+      },
+    }
+  })
+
+  const garmentS = catalog[0]
+  const garmentM = catalog[1]
+  const garmentXXL = catalog[4]
+
+  const store = useDesignStore.getState()
+  store.resetToNewProject()
+  useDesignStore.setState({ garment: null })
+  store.setGarments(catalog)
+  assert.equal(useDesignStore.getState().garment?.size, 'M', 'Initial default garment must remain Size M')
+
+  const projectId = '22222222-2222-4222-8222-222222222299'
+  const artId = '33333333-3333-4333-8333-333333333399'
+  useDesignStore.getState().attachDraftProject({
+    id: projectId,
+    garment_id: garmentM.id,
+    calibration_version: 1,
+    name: 'Multi-Size Switch Test',
+    garment_color: '#F8FAFC',
+    status: 'draft',
+    surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    artworks: [],
+    created_at: '2026-12-14T12:00:00Z',
+    updated_at: '2026-12-14T12:00:00Z',
+  })
+
+  const upCtx = { operationId: 'op-ms-1', projectId, surface: 'front' as const }
+  useDesignStore.getState().startSurfaceUpload(upCtx, 'graphic.png')
+  assert.equal(
+    useDesignStore.getState().completeSurfaceUpload(upCtx, makeUploadResponse(artId, projectId, 'front', 'op-ms-1')),
+    true,
+  )
+
+  // Configure exact 20cm x 15cm artwork centered horizontally with 12 deg rotation on Size M
+  useDesignStore.getState().setSurfaceNumericDimensions('front', { widthCm: 20, heightCm: 15 })
+  useDesignStore.getState().setSurfaceNumericTransform('front', { x: 0.5, y: 0.45, rotation: 12 })
+  useDesignStore.getState().toggleSurfaceLock('front')
+
+  const mBefore = computePlanarArtworkMeasurements(
+    useDesignStore.getState().surfaces.front!,
+    'front',
+    garmentM,
+  )!
+
+  // Switch M -> S: physical dimensions (20x15cm), rotation (12°), lock, artwork ID, and collar distance stay identical!
+  useDesignStore.getState().switchGarmentSize(garmentS.id)
+  const frontOnS = useDesignStore.getState().surfaces.front!
+  assert.equal(useDesignStore.getState().garment?.size, 'S')
+  assert.equal(frontOnS.activeVariantId, artId)
+  assert.equal(frontOnS.widthCm, 20)
+  assert.equal(frontOnS.heightCm, 15)
+  assert.equal(frontOnS.rotation, 12)
+  assert.equal(frontOnS.isLocked, true)
+  assert.equal(frontOnS.x, 0.5)
+
+  const mOnS = computePlanarArtworkMeasurements(frontOnS, 'front', garmentS)!
+  assert.ok(
+    Math.abs(mOnS.fromTopReferenceCm - mBefore.fromTopReferenceCm) < 0.05,
+    `Collar distance must be preserved on M->S (${mBefore.fromTopReferenceCm} vs ${mOnS.fromTopReferenceCm})`,
+  )
+  assert.ok(mOnS.fromLeftEdgeCm < mBefore.fromLeftEdgeCm, 'Smaller Size S must have tighter side clearance')
+
+  // Switch S -> XXL: physical dimensions STILL 20x15cm, side clearances grow!
+  useDesignStore.getState().switchGarmentSize(garmentXXL.id)
+  const frontOnXXL = useDesignStore.getState().surfaces.front!
+  assert.equal(useDesignStore.getState().garment?.size, 'XXL')
+  assert.equal(frontOnXXL.widthCm, 20)
+  assert.equal(frontOnXXL.heightCm, 15)
+  assert.equal(frontOnXXL.rotation, 12)
+  const mOnXXL = computePlanarArtworkMeasurements(frontOnXXL, 'front', garmentXXL)!
+  assert.ok(Math.abs(mOnXXL.fromTopReferenceCm - mBefore.fromTopReferenceCm) < 0.05)
+  assert.ok(mOnXXL.fromLeftEdgeCm > mBefore.fromLeftEdgeCm, 'Larger Size XXL must have wider side clearance')
+
+  // Undo restores S, second undo restores M, redo restores S
+  useDesignStore.getState().undo()
+  assert.equal(useDesignStore.getState().garment?.size, 'S')
+  useDesignStore.getState().undo()
+  assert.equal(useDesignStore.getState().garment?.size, 'M')
+  useDesignStore.getState().redo()
+  assert.equal(useDesignStore.getState().garment?.size, 'S')
+
+  // Unlock, resize to 30cm wide on XXL (fits 36cm print box -> 0% OOB), then switch to Size S (28cm box -> OOB warning!)
+  useDesignStore.getState().switchGarmentSize(garmentXXL.id)
+  useDesignStore.getState().toggleSurfaceLock('front')
+  useDesignStore.getState().setSurfaceNumericTransform('front', { rotation: 0 })
+  useDesignStore.getState().setSurfaceNumericDimensions('front', { widthCm: 30 })
+  const valXXL = evaluateSurfaceValidation(
+    useDesignStore.getState().surfaces.front,
+    'front',
+    garmentXXL.surface_config,
+  )!
+  assert.equal(valXXL.outOfBoundsPercentage, 0)
+
+  useDesignStore.getState().switchGarmentSize(garmentS.id)
+  assert.equal(useDesignStore.getState().surfaces.front?.widthCm, 30, 'Must NOT silently shrink 30cm artwork on Size S')
+  const valS = evaluateSurfaceValidation(
+    useDesignStore.getState().surfaces.front,
+    'front',
+    garmentS.surface_config,
+  )!
+  assert.ok(valS.outOfBoundsPercentage !== null && valS.outOfBoundsPercentage > 0)
+  assert.ok(valS.warnings.includes('OUT_OF_BOUNDS'))
 })

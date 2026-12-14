@@ -202,7 +202,7 @@ export default function QualityIndicator() {
           data-testid="provisional-calibration-notice"
           className="text-[10px] leading-snug text-[var(--text-muted)]"
         >
-          Provisional Size M calibration (unverified for commercial manufacturing).
+          Provisional Size {garment?.size ?? 'M'} calibration (unverified for commercial manufacturing).
         </p>
       )}
     </section>

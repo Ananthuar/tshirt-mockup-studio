@@ -128,17 +128,68 @@ function cloneSurfaces(surfaces: SurfacesStateMap): SurfacesStateMap {
 }
 
 function captureSnapshot(state: {
+  garment: GarmentRecord | null
   garmentColor: string
   surfaces: SurfacesStateMap
 }): DesignSnapshot {
   return {
+    garmentId: state.garment?.id ?? null,
     garmentColor: state.garmentColor,
     surfaces: cloneSurfaces(state.surfaces),
   }
 }
 
+function pickDefaultGarment(garments: GarmentRecord[]): GarmentRecord | null {
+  return garments.find((g) => g.size.toUpperCase() === 'M') ?? garments[0] ?? null
+}
+
+function remapSurfacesForGarmentChange(
+  surfaces: SurfacesStateMap,
+  prevGarment: GarmentRecord | null,
+  nextGarment: GarmentRecord,
+): SurfacesStateMap {
+  const nextSurfaces = createEmptySurfaces()
+  for (const surface of SURFACE_ORDER) {
+    const placement = surfaces[surface]
+    if (!placement) {
+      nextSurfaces[surface] = null
+      continue
+    }
+
+    const prevCal = getSurfaceCalibration(prevGarment?.surface_config, surface)
+    const nextCal = getSurfaceCalibration(nextGarment.surface_config, surface)
+
+    let nextX = placement.x
+    let nextY = placement.y
+
+    // Preserve reference-relative placement (horizontal offset from garment center and
+    // vertical distance below collar / shoulder seam reference) while keeping physical
+    // widthCm, heightCm, rotation, locks, and artwork references strictly unchanged.
+    if (prevCal && nextCal) {
+      const prevCenterX =
+        prevCal.reference_point?.center_x_cm ?? prevCal.printable_width_cm * 0.5
+      const nextCenterX =
+        nextCal.reference_point?.center_x_cm ?? nextCal.printable_width_cm * 0.5
+      const horizOffsetCm = placement.x * prevCal.printable_width_cm - prevCenterX
+      nextX = Number(((nextCenterX + horizOffsetCm) / nextCal.printable_width_cm).toFixed(4))
+
+      const prevOriginY = prevCal.reference_point?.origin_offset_y_cm ?? 0
+      const nextOriginY = nextCal.reference_point?.origin_offset_y_cm ?? 0
+      const centerFromRefCm = prevOriginY + placement.y * prevCal.printable_height_cm
+      nextY = Number(((centerFromRefCm - nextOriginY) / nextCal.printable_height_cm).toFixed(4))
+    }
+
+    nextSurfaces[surface] = {
+      ...placement,
+      x: nextX,
+      y: nextY,
+    }
+  }
+  return nextSurfaces
+}
+
 function snapshotsEqual(a: DesignSnapshot, b: DesignSnapshot): boolean {
-  if (a.garmentColor !== b.garmentColor) {
+  if (a.garmentId !== b.garmentId || a.garmentColor !== b.garmentColor) {
     return false
   }
   for (const surface of SURFACE_ORDER) {
@@ -200,6 +251,7 @@ export interface DesignStoreState {
   // Actions — Catalog & Project Lifecycle
   setGarments: (garments: GarmentRecord[]) => void
   selectGarment: (garmentId: string) => void
+  switchGarmentSize: (garmentId: string) => void
   setProjectName: (name: string) => void
   attachDraftProject: (project: ProjectResponseDto) => void
   hydrateProject: (project: ProjectResponseDto, garment?: GarmentRecord | null) => void
@@ -275,12 +327,14 @@ export interface DesignStoreState {
 
 function pushHistoryUpdate(
   state: DesignStoreState,
-  nextPartial: Partial<Pick<DesignStoreState, 'garmentColor' | 'surfaces'>>,
+  nextPartial: Partial<Pick<DesignStoreState, 'garment' | 'garmentColor' | 'surfaces'>>,
 ): Partial<DesignStoreState> {
   const prevSnapshot = captureSnapshot(state)
+  const nextGarment = nextPartial.garment !== undefined ? nextPartial.garment : state.garment
   const nextGarmentColor = nextPartial.garmentColor ?? state.garmentColor
   const nextSurfaces = nextPartial.surfaces ?? state.surfaces
   const nextSnapshot: DesignSnapshot = {
+    garmentId: nextGarment?.id ?? null,
     garmentColor: nextGarmentColor,
     surfaces: cloneSurfaces(nextSurfaces),
   }
@@ -289,6 +343,7 @@ function pushHistoryUpdate(
   }
   const nextPast = [...state.past, prevSnapshot].slice(-MAX_HISTORY_ENTRIES)
   return {
+    garment: nextGarment,
     garmentColor: nextGarmentColor,
     surfaces: nextSurfaces,
     past: nextPast,
@@ -334,16 +389,29 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
   setGarments: (garments) =>
     set((state) => ({
       garments,
-      garment: state.garment ?? garments[0] ?? null,
+      garment: state.garment ?? pickDefaultGarment(garments),
     })),
 
-  selectGarment: (garmentId) =>
+  selectGarment: (garmentId) => get().switchGarmentSize(garmentId),
+
+  switchGarmentSize: (garmentId) =>
     set((state) => {
-      const found = state.garments.find((g) => g.id === garmentId)
-      if (!found || state.projectId !== null) {
+      if (state.projectStatus === 'archived') {
         return {}
       }
-      return { garment: found }
+      const targetGarment = state.garments.find((g) => g.id === garmentId)
+      if (!targetGarment || state.garment?.id === targetGarment.id) {
+        return {}
+      }
+      const nextSurfaces = remapSurfacesForGarmentChange(
+        state.surfaces,
+        state.garment,
+        targetGarment,
+      )
+      return pushHistoryUpdate(state, {
+        garment: targetGarment,
+        surfaces: nextSurfaces,
+      })
     }),
 
   setProjectName: (name) =>
@@ -430,7 +498,7 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
       projectId: null,
       projectName: DEFAULT_PROJECT_NAME,
       projectStatus: 'draft',
-      garment: state.garments[0] ?? state.garment,
+      garment: pickDefaultGarment(state.garments) ?? state.garment,
       garmentColor: DEFAULT_GARMENT_COLOR,
       activeSurface: 'front',
       surfaces: createEmptySurfaces(),
@@ -786,7 +854,12 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
         state.aiPreviews,
         restoredSurfaces,
       )
+      const restoredGarment =
+        (previous.garmentId
+          ? state.garments.find((g) => g.id === previous.garmentId)
+          : null) ?? state.garment
       return {
+        garment: restoredGarment,
         garmentColor: previous.garmentColor,
         surfaces: restoredSurfaces,
         past: state.past.slice(0, -1),
@@ -812,7 +885,11 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
         state.aiPreviews,
         restoredSurfaces,
       )
+      const restoredGarment =
+        (next.garmentId ? state.garments.find((g) => g.id === next.garmentId) : null) ??
+        state.garment
       return {
+        garment: restoredGarment,
         garmentColor: next.garmentColor,
         surfaces: restoredSurfaces,
         past: [...state.past, currentSnapshot].slice(-MAX_HISTORY_ENTRIES),

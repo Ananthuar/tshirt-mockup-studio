@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
-from app.models import Artwork, Project
+from app.models import Artwork, Garment, Project
 from app.schemas.artwork import SurfaceName
 from app.schemas.export import ExportDpi, ExportFormat, ProjectExportRequest
 from app.schemas.validation import SurfacePlacementInput
@@ -223,6 +223,7 @@ class DesignExportService:
         *,
         project_name: str,
         garment_label: str,
+        garment_size: str,
         calibration_status: str,
         garment_color: str,
         surface_canvases: dict[SurfaceName, Image.Image | None],
@@ -336,7 +337,7 @@ class DesignExportService:
         # Footer
         draw.text(
             (36, sheet_h - 34),
-            "T-Shirt Mockup Studio | Provisional Size M Calibration | Original artworks preserved immutably.",
+            f"T-Shirt Mockup Studio | Provisional Size {garment_size} Calibration | Original artworks preserved immutably.",
             fill=(148, 163, 184),
         )
 
@@ -377,6 +378,19 @@ class DesignExportService:
         artworks_by_id: dict[uuid.UUID, Artwork] = {art.id: art for art in project.artworks}
         root_ids = resolve_original_artwork_ids(project.artworks)
         garment = project.garment
+        if (
+            payload.design is not None
+            and payload.design.garment_id is not None
+            and payload.design.garment_id != garment.id
+        ):
+            override_garment = self._db.get(Garment, payload.design.garment_id)
+            if override_garment is None:
+                raise AppError(
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message="Specified garment calibration record was not found.",
+                )
+            garment = override_garment
         calibration_status = str(garment.surface_config.get("calibration_status", "uncalibrated"))
 
         # Resolve target design: explicit live override OR persisted project state.
@@ -517,6 +531,7 @@ class DesignExportService:
             mockup_png_bytes = self._render_visual_mockup_sheet(
                 project_name=project.name,
                 garment_label=f"{garment.name} (Size {garment.size}, Cal v{garment.calibration_version})",
+                garment_size=garment.size,
                 calibration_status=calibration_status,
                 garment_color=garment_color,
                 surface_canvases=surface_canvases,
@@ -553,7 +568,7 @@ class DesignExportService:
                     if calibration_status == "uncalibrated"
                     else (
                         "Surface printable-area dimensions and reference offsets use provisional "
-                        "size M prototype calibration and are NOT verified for commercial garment "
+                        f"size {garment.size} prototype calibration and are NOT verified for commercial garment "
                         "manufacturing without physical template verification."
                     )
                 )

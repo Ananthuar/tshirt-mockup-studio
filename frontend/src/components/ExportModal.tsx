@@ -169,8 +169,8 @@ export default function ExportModal({ onClose }: ExportModalProps) {
               </span>
             </div>
             <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              Transparent RGBA PNG per configured surface sized to provisional size M
-              printable boundaries with rotation, embedded DPI metadata,{' '}
+              Transparent RGBA PNG per configured surface sized to provisional Size{' '}
+              {garment?.size ?? 'M'} printable boundaries with rotation, embedded DPI metadata,{' '}
               <span className="font-mono">manifest.json</span>, and visual spec sheet.
             </p>
           </button>
@@ -248,6 +248,12 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
+            <span>
+              Garment:{' '}
+              <strong className="text-[var(--text-primary)]">
+                Size {garment?.size ?? 'M'} (Cal v{garment?.calibration_version ?? 1})
+              </strong>
+            </span>
             <span className="inline-flex items-center gap-1.5">
               Colour:
               <span
@@ -292,8 +298,9 @@ export default function ExportModal({ onClose }: ExportModalProps) {
           ) : (
             <>
               <strong>Provisional Calibration Notice:</strong> Exported surface dimensions use
-              provisional size M prototype calibration ({garment?.name ?? 'Classic Crew-Neck T-Shirt'}{' '}
-              v{garment?.calibration_version ?? 1}) and are not verified for commercial garment
+              provisional Size {garment?.size ?? 'M'} prototype calibration (
+              {garment?.name ?? 'Classic Crew-Neck T-Shirt'} v
+              {garment?.calibration_version ?? 1}) and are not verified for commercial garment
               manufacturing without physical template verification.
             </>
           )}

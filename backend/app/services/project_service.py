@@ -259,6 +259,16 @@ class ProjectManagementService:
                 message="Archived projects cannot be modified.",
             )
 
+        if payload.garment_id is not None and payload.garment_id != project.garment_id:
+            target_garment = self._db.get(Garment, payload.garment_id)
+            if target_garment is None:
+                raise AppError(
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message="Specified garment calibration record was not found.",
+                )
+            project.garment_id = target_garment.id
+
         surfaces_input = payload.surfaces.as_dict()
         project_artwork_ids = {art.id for art in project.artworks}
 

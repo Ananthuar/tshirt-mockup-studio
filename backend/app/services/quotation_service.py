@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.errors import AppError
-from app.models import Artwork, Project, QuoteRequest
+from app.models import Artwork, Garment, Project, QuoteRequest
 from app.schemas.quote import QuoteCreateRequest, QuoteResponse
 from app.services.print_validation_service import (
     SURFACE_ORDER,
@@ -78,6 +78,15 @@ class QuotationService:
         artworks_by_id: dict[uuid.UUID, Artwork] = {art.id: art for art in project.artworks}
         root_ids = resolve_original_artwork_ids(project.artworks)
         garment = project.garment
+        if payload.design.garment_id is not None and payload.design.garment_id != garment.id:
+            override_garment = self._db.get(Garment, payload.design.garment_id)
+            if override_garment is None:
+                raise AppError(
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message="Specified garment calibration record was not found.",
+                )
+            garment = override_garment
 
         # Validate all referenced artwork_ids exist and belong strictly to this project.
         for surface in SURFACE_ORDER:

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.errors import AppError
-from app.models import Artwork, Project
+from app.models import Artwork, Garment, Project
 from app.schemas.artwork import SurfaceName
 from app.schemas.validation import (
     ProjectValidateRequest,
@@ -327,7 +327,18 @@ class PrintValidationService:
                 message="Archived projects cannot be validated.",
             )
 
-        surface_config = project.garment.surface_config
+        target_garment = project.garment
+        if payload is not None and payload.garment_id is not None:
+            override_garment = self._db.get(Garment, payload.garment_id)
+            if override_garment is None:
+                raise AppError(
+                    status_code=404,
+                    code="RESOURCE_NOT_FOUND",
+                    message="Specified garment calibration record was not found.",
+                )
+            target_garment = override_garment
+
+        surface_config = target_garment.surface_config
         calibration_available = all(
             extract_surface_calibration(surface_config, surface) is not None
             for surface in SURFACE_ORDER
@@ -388,8 +399,8 @@ class PrintValidationService:
 
         return ProjectValidationResponse(
             project_id=project.id,
-            garment_id=project.garment_id,
-            calibration_version=project.garment.calibration_version,
+            garment_id=target_garment.id,
+            calibration_version=target_garment.calibration_version,
             calibration_available=calibration_available,
             surfaces=ProjectValidationSurfacesResponse(**results),
         )

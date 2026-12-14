@@ -49,6 +49,7 @@ import {
   createFabricTextureSet,
   createStudioEnvironmentTexture,
 } from '../utils/fabricMaterials.ts'
+import { extractGarment3DSizeParams } from '../utils/garmentCalibration.ts'
 import { createProceduralTShirtGeometries } from '../utils/tshirtGeometry.ts'
 
 const TURNTABLE_RAD_PER_SEC: Record<TurntableSpeed, number> = {
@@ -360,8 +361,9 @@ function TShirtScene({
   onManualOrbitChange: (isManual: boolean) => void
   onDraggingChange: (isDragging: boolean) => void
 }) {
+  const garment = useDesignStore((s) => s.garment)
   const garmentColor = useDesignStore((s) => s.garmentColor)
-  const surfaceConfig = useDesignStore((s) => s.garment?.surface_config)
+  const surfaceConfig = garment?.surface_config
   const front = useDesignStore((s) => s.surfaces.front)
   const back = useDesignStore((s) => s.surfaces.back)
   const leftSleeve = useDesignStore((s) => s.surfaces.left_sleeve)
@@ -386,7 +388,10 @@ function TShirtScene({
   const neckTapeMatRef = useRef<THREE.MeshStandardMaterial | null>(null)
   const stitchMatRef = useRef<THREE.MeshStandardMaterial | null>(null)
 
-  const geometries = useMemo(() => createProceduralTShirtGeometries(), [])
+  // Rebuild 3D procedural geometry ONLY when active garment size/calibration changes
+  // (never during artwork drags, color switches, or camera movement).
+  const sizeParams = useMemo(() => extractGarment3DSizeParams(garment), [garment])
+  const geometries = useMemo(() => createProceduralTShirtGeometries(sizeParams), [sizeParams])
   const fabricTextures = useMemo(() => createFabricTextureSet(), [])
 
   const cottonNormalScale = useMemo(() => new THREE.Vector2(0.24, 0.24), [])
@@ -429,16 +434,22 @@ function TShirtScene({
     return map
   }, [])
 
-  // Explicit disposal of all manually created Three.js geometries and textures on unmount.
+  // Dispose obsolete procedural garment geometries immediately on size change or unmount.
   useEffect(() => {
     return () => {
       geometries.dispose()
+    }
+  }, [geometries])
+
+  // Dispose shared procedural fabric textures and 4 print canvas textures on unmount only.
+  useEffect(() => {
+    return () => {
       fabricTextures.dispose()
       for (const surface of SURFACE_ORDER) {
         surfaceTextures[surface].texture.dispose()
       }
     }
-  }, [fabricTextures, geometries, surfaceTextures])
+  }, [fabricTextures, surfaceTextures])
 
   // Sync each surface independently onto its dedicated CanvasTexture via the shared
   // CORS-safe artworkAssetCache so 2D and 3D always render the exact same verified asset.
@@ -740,8 +751,17 @@ function TShirtScene({
       </group>
 
       {/* Soft grounded studio contact shadow directly beneath the ghost-mannequin T-shirt */}
-      <mesh position={[0, -0.405, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
-        <planeGeometry args={[0.92, 0.56]} />
+      <mesh
+        position={[0, -0.405 * (sizeParams.bodyLengthCm / 72.0), 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        renderOrder={1}
+      >
+        <planeGeometry
+          args={[
+            0.92 * (sizeParams.chestWidthCm / 51.0),
+            0.56 * (sizeParams.chestWidthCm / 51.0),
+          ]}
+        />
         <meshBasicMaterial
           map={fabricTextures.contactShadow}
           transparent
@@ -758,6 +778,7 @@ export default function GarmentViewer() {
   const activeSurface = useDesignStore((s) => s.activeSurface)
   const cameraPreset = useDesignStore((s) => s.viewer.cameraPreset)
   const turntableSpeed = useDesignStore((s) => s.viewer.turntableSpeed)
+  const garment = useDesignStore((s) => s.garment)
   const garmentColor = useDesignStore((s) => s.garmentColor)
   const focusCameraPreset = useDesignStore((s) => s.focusCameraPreset)
 
@@ -793,6 +814,7 @@ export default function GarmentViewer() {
     <div
       data-testid="garment-viewer"
       data-lighting-mode={lightingMode}
+      data-garment-size={garment?.size ?? 'M'}
       data-garment-color={garmentColor}
       data-camera-mode={isManualOrbit ? 'manual' : cameraPreset}
       style={stageStyle}
@@ -815,6 +837,10 @@ export default function GarmentViewer() {
           <span className="opacity-65">Camera:</span>
           <span data-testid="viewport-camera-view" className="font-semibold">
             {cameraStatusLabel}
+          </span>
+          <span className="opacity-35">·</span>
+          <span data-testid="viewport-garment-size" className="font-semibold">
+            Size {garment?.size ?? 'M'}
           </span>
         </div>
 

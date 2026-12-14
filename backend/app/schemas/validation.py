@@ -117,6 +117,7 @@ class ProjectValidateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    garment_id: uuid.UUID | None = None
     surfaces: SurfacesMapInput | None = None
 
 

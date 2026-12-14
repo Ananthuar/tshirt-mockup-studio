@@ -100,7 +100,8 @@ function BufferedNumberInput({
 export default function PrintControls() {
   const activeSurface = useDesignStore((s) => s.activeSurface)
   const placement = useDesignStore((s) => s.surfaces[s.activeSurface])
-  const surfaceConfig = useDesignStore((s) => s.garment?.surface_config)
+  const garment = useDesignStore((s) => s.garment)
+  const surfaceConfig = garment?.surface_config
   const setSurfaceNumericDimensions = useDesignStore(
     (s) => s.setSurfaceNumericDimensions,
   )
@@ -325,10 +326,10 @@ export default function PrintControls() {
             </div>
           </div>
 
-          {/* Reference Point Placement Offsets (Size M Provisional Calibration) */}
+          {/* Reference Point Placement Offsets (Active Garment Size Provisional Calibration) */}
           <div className="glass-inset rounded-xl p-2.5 text-[11px]">
             <p className="mb-1.5 text-[10.5px] font-semibold text-[var(--text-secondary)]">
-              Reference Measurements (Size M)
+              Reference Measurements (Size {garment?.size ?? 'M'})
             </p>
             {validation?.referenceOffsetsCm ? (
               <div className="flex flex-col gap-1 text-[var(--text-muted)]">

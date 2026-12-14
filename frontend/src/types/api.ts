@@ -44,9 +44,16 @@ export interface GarmentSurfaceConfig {
   provisional_notice?: string
   garment_reference?: {
     size: string
+    measurement_basis?: string
     chest_width_cm: number
     body_length_cm: number
+    shoulder_width_cm?: number
     sleeve_length_cm: number
+    sleeve_opening_width_cm?: number
+    collar_width_cm?: number
+    front_collar_dip_cm?: number
+    back_collar_dip_cm?: number
+    armhole_drop_cm?: number
   }
   print_validation?: {
     low_resolution_dpi_threshold?: number | null
@@ -156,6 +163,7 @@ export interface ProjectListResponseDto {
 }
 
 export interface ProjectSaveRequestDto {
+  garment_id?: string
   name: string
   garment_color: string
   surfaces: SurfacesMapInputDto
@@ -227,6 +235,7 @@ export interface UpscaleResponseDto {
 export type QuoteStatus = 'submitted' | 'reviewed' | 'quoted' | 'closed'
 
 export interface QuoteDesignInputDto {
+  garment_id?: string
   garment_color: string
   surfaces: SurfacesMapInputDto
 }

@@ -1,8 +1,13 @@
 /**
- * Compact Garment Baseline + Fabric Colour Swatches card in Apple Liquid Glass styling (FR05).
+ * Compact Garment Baseline, Multi-Size Selector (S–XXL), and Fabric Colour Swatches
+ * card in Apple Liquid Glass styling (FR05, Task 24C).
  */
 
 import { useDesignStore } from '../store/useDesignStore.ts'
+import {
+  GARMENT_SIZE_ORDER,
+  resolveGarmentPhysicalProfile,
+} from '../utils/garmentCalibration.ts'
 
 interface ColorSwatch {
   id: string
@@ -24,23 +29,38 @@ const GARMENT_SWATCHES: readonly ColorSwatch[] = [
 export default function ColorPicker() {
   const garment = useDesignStore((s) => s.garment)
   const garments = useDesignStore((s) => s.garments)
-  const projectId = useDesignStore((s) => s.projectId)
+  const projectStatus = useDesignStore((s) => s.projectStatus)
   const garmentColor = useDesignStore((s) => s.garmentColor)
   const setGarmentColor = useDesignStore((s) => s.setGarmentColor)
-  const selectGarment = useDesignStore((s) => s.selectGarment)
+  const switchGarmentSize = useDesignStore((s) => s.switchGarmentSize)
+  const showToast = useDesignStore((s) => s.showToast)
 
   const activeSwatch = GARMENT_SWATCHES.find(
     (s) => s.hex.toUpperCase() === garmentColor.toUpperCase(),
   )
+  const profile = resolveGarmentPhysicalProfile(garment)
+
+  // Order available garments into canonical S -> XXL apparel order for the segmented selector.
+  const orderedSizeGarments = GARMENT_SIZE_ORDER.map((sizeCode) =>
+    garments.find((g) => g.size.toUpperCase() === sizeCode),
+  ).filter((item): item is NonNullable<typeof item> => item !== undefined)
+
+  const handleSizeSwitch = (targetId: string, targetSize: string) => {
+    if (garment?.id === targetId || projectStatus === 'archived') {
+      return
+    }
+    switchGarmentSize(targetId)
+    showToast(`Switched to Size ${targetSize} · artwork physical size preserved`, 'info')
+  }
 
   return (
     <section
       data-testid="color-picker"
-      aria-label="Garment baseline and colour selection"
+      aria-label="Garment size and colour selection"
       className="glass-panel flex flex-col gap-3 p-3.5"
     >
       {/* Compact Garment Baseline Header */}
-      <div className="flex flex-col gap-1 border-b border-[var(--glass-border)] pb-2.5">
+      <div className="flex flex-col gap-2 border-b border-[var(--glass-border)] pb-2.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
             Garment
@@ -52,35 +72,61 @@ export default function ColorPicker() {
           </span>
         </div>
 
-        {garments.length > 1 ? (
-          <select
-            data-testid="garment-selector"
-            aria-label="Select garment baseline"
-            disabled={projectId !== null}
-            value={garment?.id ?? ''}
-            onChange={(e) => selectGarment(e.target.value)}
-            title={
-              projectId !== null
-                ? 'Garment calibration is anchored to this project. Click New to choose another garment.'
-                : 'Choose garment baseline'
-            }
-            className="glass-input mt-0.5 rounded-xl px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-55"
-          >
-            {garments.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name} (Size {item.size} · v{item.calibration_version})
-              </option>
-            ))}
-          </select>
-        ) : (
-          <p
-            data-testid="active-garment-label"
-            className="text-[13px] font-semibold tracking-tight text-[var(--text-primary)]"
-          >
-            {garment
-              ? `${garment.name} · Size ${garment.size}`
-              : 'Classic Crew-Neck T-Shirt · Size M'}
-          </p>
+        <p
+          data-testid="active-garment-label"
+          className="text-[13px] font-semibold tracking-tight text-[var(--text-primary)]"
+        >
+          {garment
+            ? `${garment.name} · Size ${garment.size}`
+            : 'Classic Crew-Neck T-Shirt · Size M'}
+        </p>
+
+        {/* Accessible Segmented Multi-Size Selector (S, M, L, XL, XXL) */}
+        {orderedSizeGarments.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                Size
+              </span>
+              <span
+                data-testid="active-size-dimensions"
+                className="tabular-nums font-mono text-[10px] text-[var(--text-secondary)]"
+                title="Provisional flat garment chest width (pit-to-pit, not circumference) × body length"
+              >
+                Flat {profile.dims.chestWidthCm.toFixed(0)} × {profile.dims.bodyLengthCm.toFixed(0)} cm
+              </span>
+            </div>
+
+            <div
+              data-testid="size-selector"
+              role="radiogroup"
+              aria-label="Select garment size"
+              className="glass-inset grid grid-cols-5 gap-1 rounded-xl p-1"
+            >
+              {orderedSizeGarments.map((item) => {
+                const isSelected = garment?.id === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    data-testid={`size-option-${item.size}`}
+                    disabled={projectStatus === 'archived'}
+                    onClick={() => handleSizeSwitch(item.id, item.size)}
+                    title={`Size ${item.size} (provisional flat-garment calibration)`}
+                    className={`cursor-pointer rounded-[9px] py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                      isSelected
+                        ? 'bg-[var(--glass-control-hover)] text-[var(--text-primary)] shadow-xs ring-1 ring-[var(--accent-border)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {item.size}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         )}
       </div>
 

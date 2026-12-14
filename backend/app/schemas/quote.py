@@ -22,6 +22,7 @@ class QuoteDesignInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    garment_id: uuid.UUID | None = None
     garment_color: str
     surfaces: SurfacesMapInput
 
