@@ -341,15 +341,15 @@ function LightingRig({ mode }: { mode: LightingMode }) {
 
   return (
     <>
-      <hemisphereLight args={['#f8fafc', '#94a3b8', 0.38]} />
-      {/* Sculptural studio key (stronger directional angle so white and dark cloth folds read vividly) */}
-      <directionalLight position={[2.8, 3.0, 2.1]} intensity={1.55} color="#fffcf5" />
-      {/* Restrained cool-neutral fill to keep fold shadows soft yet visible */}
-      <directionalLight position={[-2.8, 1.5, 1.6]} intensity={0.42} color="#e2ecfb" />
+      <hemisphereLight args={['#f8fafc', '#94a3b8', 0.34]} />
+      {/* Sculptural directional studio key (3.2:1 key-to-fill ratio reveals cotton folds & shoulder modeling cleanly) */}
+      <directionalLight position={[3.0, 3.1, 1.9]} intensity={1.68} color="#fffcf6" />
+      {/* Restrained cool-neutral fill keeping fold shadow depth natural on white, black, and colored cotton */}
+      <directionalLight position={[-3.0, 1.4, 1.5]} intensity={0.36} color="#e2ecfb" />
       {/* Back / rim softbox for clean silhouette separation on both white and jet black cotton */}
-      <directionalLight position={[0.5, 2.4, -3.0]} intensity={0.92} color="#f8fafc" />
-      {/* Subtle grazing rim for sleeve and shoulder depth */}
-      <directionalLight position={[-2.8, 1.2, -1.9]} intensity={0.45} color="#eef2f6" />
+      <directionalLight position={[0.5, 2.5, -3.0]} intensity={0.96} color="#f8fafc" />
+      {/* Subtle grazing rim accentuating sleeve folds and shoulder slope */}
+      <directionalLight position={[-2.9, 1.2, -2.0]} intensity={0.48} color="#eef2f6" />
     </>
   )
 }
@@ -394,9 +394,9 @@ function TShirtScene({
   const geometries = useMemo(() => createProceduralTShirtGeometries(sizeParams), [sizeParams])
   const fabricTextures = useMemo(() => createFabricTextureSet(), [])
 
-  const cottonNormalScale = useMemo(() => new THREE.Vector2(0.24, 0.24), [])
-  const printNormalScale = useMemo(() => new THREE.Vector2(0.14, 0.14), [])
-  const collarNormalScale = useMemo(() => new THREE.Vector2(0.26, 0.26), [])
+  const cottonNormalScale = useMemo(() => new THREE.Vector2(0.30, 0.30), [])
+  const printNormalScale = useMemo(() => new THREE.Vector2(0.16, 0.16), [])
+  const collarNormalScale = useMemo(() => new THREE.Vector2(0.32, 0.32), [])
 
   const targetPalette = useMemo(() => computeAdaptiveCottonPalette(garmentColor), [garmentColor])
   const targetColors = useMemo(
@@ -633,7 +633,7 @@ function TShirtScene({
           />
         </mesh>
 
-        {/* Flat 1x1 ribbed crew-neck collar band */}
+        {/* Single continuous welded 1x1 ribbed crew-neck collar band (strict FrontSide) */}
         <mesh geometry={geometries.collar}>
           <meshPhysicalMaterial
             ref={collarMatRef}
@@ -648,6 +648,7 @@ function TShirtScene({
             sheenRoughness={0.78}
             sheenColor={initialPalette.sheenHex}
             envMapIntensity={envIntensity * 0.9}
+            side={THREE.FrontSide}
           />
         </mesh>
 
@@ -688,7 +689,7 @@ function TShirtScene({
             roughness={0.94}
             metalness={0.0}
             envMapIntensity={envIntensity * 0.35}
-            side={THREE.DoubleSide}
+            side={THREE.FrontSide}
           />
         </mesh>
 

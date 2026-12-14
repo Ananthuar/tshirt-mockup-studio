@@ -129,11 +129,11 @@ export function createFabricTextureSet(): FabricTextureSet {
     }
   }
 
-  const normalBytes = heightFieldToNormalData(height, size, 1.35)
+  const normalBytes = heightFieldToNormalData(height, size, 1.65)
   const cottonNormal = new THREE.DataTexture(normalBytes, size, size, THREE.RGBAFormat)
   cottonNormal.wrapS = THREE.RepeatWrapping
   cottonNormal.wrapT = THREE.RepeatWrapping
-  cottonNormal.repeat.set(18, 18)
+  cottonNormal.repeat.set(20, 20)
   cottonNormal.generateMipmaps = true
   cottonNormal.minFilter = THREE.LinearMipmapLinearFilter
   cottonNormal.magFilter = THREE.LinearFilter
@@ -143,7 +143,7 @@ export function createFabricTextureSet(): FabricTextureSet {
   const cottonRoughness = new THREE.DataTexture(roughnessData, size, size, THREE.RGBAFormat)
   cottonRoughness.wrapS = THREE.RepeatWrapping
   cottonRoughness.wrapT = THREE.RepeatWrapping
-  cottonRoughness.repeat.set(18, 18)
+  cottonRoughness.repeat.set(20, 20)
   cottonRoughness.anisotropy = 4
   cottonRoughness.needsUpdate = true
 
@@ -161,11 +161,11 @@ export function createFabricTextureSet(): FabricTextureSet {
       ribHeight[y * ribSize + x] = 0.5 + ribWave * 0.36 + fineKnit + slub
     }
   }
-  const ribNormalBytes = heightFieldToNormalData(ribHeight, ribSize, 1.55)
+  const ribNormalBytes = heightFieldToNormalData(ribHeight, ribSize, 1.75)
   const collarRibNormal = new THREE.DataTexture(ribNormalBytes, ribSize, ribSize, THREE.RGBAFormat)
   collarRibNormal.wrapS = THREE.RepeatWrapping
   collarRibNormal.wrapT = THREE.RepeatWrapping
-  collarRibNormal.repeat.set(5, 1.5)
+  collarRibNormal.repeat.set(6, 1.4)
   collarRibNormal.generateMipmaps = true
   collarRibNormal.minFilter = THREE.LinearMipmapLinearFilter
   collarRibNormal.magFilter = THREE.LinearFilter

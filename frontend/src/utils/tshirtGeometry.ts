@@ -140,11 +140,12 @@ function computeDerivedFactors(params: Garment3DSizeParams): DerivedScaleFactors
 
   // Center garment vertically near origin: total visible height ~0.70m * lenScale
   const hemY = -0.356 * lenScale
-  const neckSideY = 0.321 * lenScale
+  const neckSideY = 0.318 * lenScale
   const frontCollarDipY = neckSideY - 0.060 * (0.65 + 0.35 * lenScale)
-  const backCollarTopY = neckSideY + 0.020 * (0.65 + 0.35 * lenScale)
-  const shoulderTopY = 0.256 * lenScale
-  const armpitY = 0.098 * lenScale
+  const backCollarTopY = neckSideY + 0.018 * (0.65 + 0.35 * lenScale)
+  // Authentic ~15-deg human shoulder slope from side neck to outer deltoid/acromion
+  const shoulderTopY = 0.244 * lenScale
+  const armpitY = 0.094 * lenScale
 
   return {
     chestRx: 0.254 * widthScale,
@@ -385,154 +386,158 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
     return ring
   }
 
-  // Row 0: Open bottom hem edge (natural relaxed hang)
+  // Row 0: Open bottom hem edge (natural relaxed hang, wider & flatter than a barrel)
   pushRing((_ic, a) =>
-    evaluateTorsoRingPoint(a, f.hemY, 0.247 * wScale, 0.104 * dScale, 0.099 * dScale, 0.002, 0.84),
+    evaluateTorsoRingPoint(a, f.hemY, 0.251 * wScale, 0.096 * dScale, 0.091 * dScale, 0.005, 0.85),
   )
 
-  // Row 1: Lower hip
+  // Row 1: Lower hip (soft drape transition from waist ease to hem)
   pushRing((_ic, a) =>
     evaluateTorsoRingPoint(
       a,
-      -0.252 * lScale,
-      0.243 * wScale,
-      0.105 * dScale,
-      0.096 * dScale,
-      0.003,
-      0.85,
-    ),
-  )
-
-  // Row 2: Mid-waist (subtle tailored ease + lumbar contour)
-  pushRing((_ic, a) => {
-    const sinA = Math.sin(a)
-    const lumbar = sinA < 0 ? 0.007 * dScale * Math.pow(-sinA, 1.8) : 0
-    const p = evaluateTorsoRingPoint(
-      a,
-      -0.128 * lScale,
-      0.238 * wScale,
-      0.107 * dScale,
-      0.095 * dScale,
-      0.004,
-      0.85,
-    )
-    p.z += lumbar
-    return p
-  })
-
-  // Row 3: Lower chest / ribcage
-  pushRing((_ic, a) =>
-    evaluateTorsoRingPoint(
-      a,
-      -0.004 * lScale,
-      0.246 * wScale,
-      0.116 * dScale,
-      0.103 * dScale,
+      -0.250 * lScale,
+      0.242 * wScale,
+      0.097 * dScale,
+      0.088 * dScale,
       0.004,
       0.84,
     ),
   )
 
-  // Row 4: Armpit / Underarm line
+  // Row 2: Mid-waist (subtle natural tailored ease + gentle spine/lumbar hollow)
+  pushRing((_ic, a) => {
+    const sinA = Math.sin(a)
+    const lumbar = sinA < 0 ? 0.010 * dScale * Math.pow(-sinA, 1.9) : 0
+    const p = evaluateTorsoRingPoint(
+      a,
+      -0.126 * lScale,
+      0.233 * wScale,
+      0.099 * dScale,
+      0.087 * dScale,
+      0.004,
+      0.83,
+    )
+    p.z += lumbar
+    return p
+  })
+
+  // Row 3: Lower chest / ribcage (gentle anatomical rib taper)
+  pushRing((_ic, a) => {
+    const sinA = Math.sin(a)
+    const spineHollow = sinA < -0.5 ? 0.005 * dScale * Math.pow(-sinA, 2.2) : 0
+    const p = evaluateTorsoRingPoint(
+      a,
+      -0.006 * lScale,
+      0.244 * wScale,
+      0.107 * dScale,
+      0.094 * dScale,
+      0.004,
+      0.81,
+    )
+    p.z += spineHollow
+    return p
+  })
+
+  // Row 4: Armpit / Underarm line (athletic chest breadth, subtle pectoral fullness)
   pushRing((ic, a) => {
     const sinA = Math.sin(a)
     const isSideCenter = ic === 0 || ic === 8
-    const y = (isSideCenter ? 0.098 : 0.108) * lScale
+    const y = (isSideCenter ? 0.094 : 0.105) * lScale
     const p = evaluateTorsoRingPoint(
       a,
       y,
       f.chestRx,
-      0.123 * dScale,
-      0.112 * dScale,
+      0.114 * dScale,
+      0.103 * dScale,
       0.003,
-      0.82,
+      0.79,
     )
     if (sinA > 0.35) {
-      p.z += 0.004 * dScale * Math.pow(sinA, 1.6)
+      p.z += 0.006 * dScale * Math.pow(sinA, 1.5)
     }
     return p
   })
 
-  // Row 5: Mid-armhole / Upper chest & scapula
+  // Row 5: Mid-armhole / Upper chest & scapula (broader flat chest panel, tucked armscye)
   pushRing((ic, a) => {
     const sinA = Math.sin(a)
     const isSide = ic === 0 || ic === 1 || ic === 15 || ic === 7 || ic === 8 || ic === 9
-    const y = (isSide ? 0.184 : sinA > 0 ? 0.184 : 0.194) * lScale
+    const y = (isSide ? 0.178 : sinA > 0 ? 0.180 : 0.192) * lScale
     const p = evaluateTorsoRingPoint(
       a,
       y,
-      0.245 * wScale,
-      0.112 * dScale,
-      0.110 * dScale,
+      0.244 * wScale,
+      0.104 * dScale,
+      0.102 * dScale,
       0.001,
-      0.82,
+      0.80,
     )
     if (ic === 1 || ic === 7) {
-      p.x *= 0.96
-      p.z = 0.074 * f.sleeveRadScale
+      p.x *= 0.945
+      p.z = 0.068 * f.sleeveRadScale
     } else if (ic === 15 || ic === 9) {
-      p.x *= 0.96
-      p.z = -0.072 * f.sleeveRadScale
+      p.x *= 0.945
+      p.z = -0.066 * f.sleeveRadScale
     }
     return p
   })
 
-  // Row 6: Top of armhole / Acromion shoulder ridge -> upper collarbone / trapezius
+  // Row 6: Top of armhole / Sloped acromion shoulder -> upper collarbone / trapezius
   pushRing((ic, a) => {
     const sinA = Math.sin(a)
     const cosA = Math.cos(a)
     const absCos = Math.abs(cosA)
     const sideY = f.shoulderTopY
-    const frontY = 0.234 * lScale
-    const backY = 0.274 * lScale
+    const frontY = 0.228 * lScale
+    const backY = 0.270 * lScale
     let y =
       sinA >= 0
-        ? THREE.MathUtils.lerp(sideY, frontY, Math.pow(sinA, 1.3))
+        ? THREE.MathUtils.lerp(sideY, frontY, Math.pow(sinA, 1.35))
         : THREE.MathUtils.lerp(sideY, backY, Math.pow(-sinA, 1.25))
     if (ic === 1 || ic === 7 || ic === 15 || ic === 9) {
-      y = 0.246 * lScale
+      y = 0.236 * lScale
     }
     const p = evaluateTorsoRingPoint(
       a,
       y,
       f.shoulderX,
-      0.095 * dScale,
-      0.092 * dScale,
+      0.088 * dScale,
+      0.085 * dScale,
       0.001,
-      0.86,
+      0.84,
     )
     if (ic === 1 || ic === 7) {
-      p.x = Math.sign(cosA) * (f.shoulderX * 0.93)
-      p.z = 0.056 * f.sleeveRadScale
+      p.x = Math.sign(cosA) * (f.shoulderX * 0.925)
+      p.z = 0.052 * f.sleeveRadScale
     } else if (ic === 15 || ic === 9) {
-      p.x = Math.sign(cosA) * (f.shoulderX * 0.922)
-      p.z = -0.056 * f.sleeveRadScale
+      p.x = Math.sign(cosA) * (f.shoulderX * 0.918)
+      p.z = -0.052 * f.sleeveRadScale
     } else if (absCos > 0.95) {
-      p.x = Math.sign(cosA) * (f.shoulderX * 1.008)
-      p.z = -0.002
+      p.x = Math.sign(cosA) * (f.shoulderX * 1.012)
+      p.z = -0.003
     }
     return p
   })
 
-  // Row 7: Mid-shoulder slope
+  // Row 7: Mid-shoulder slope (smooth anatomical trapezius-to-deltoid slope)
   pushRing((_ic, a) => {
     const neck = evaluateNecklineContour(a, f)
     const cosA = Math.cos(a)
     const sinA = Math.sin(a)
-    const outerX = signedPow(cosA, 0.88) * f.shoulderX
+    const outerX = signedPow(cosA, 0.86) * f.shoulderX
     const outerZ =
       sinA >= 0
-        ? Math.pow(sinA, 0.88) * 0.094 * dScale
-        : -Math.pow(-sinA, 0.88) * 0.090 * dScale
+        ? Math.pow(sinA, 0.86) * 0.087 * dScale
+        : -Math.pow(-sinA, 0.86) * 0.084 * dScale
     const outerY =
       sinA >= 0
-        ? THREE.MathUtils.lerp(f.shoulderTopY, 0.236 * lScale, Math.pow(sinA, 1.3))
-        : THREE.MathUtils.lerp(f.shoulderTopY, 0.276 * lScale, Math.pow(-sinA, 1.25))
+        ? THREE.MathUtils.lerp(f.shoulderTopY, 0.230 * lScale, Math.pow(sinA, 1.35))
+        : THREE.MathUtils.lerp(f.shoulderTopY, 0.272 * lScale, Math.pow(-sinA, 1.25))
 
-    const t = 0.52
+    const t = 0.50
     const x = THREE.MathUtils.lerp(outerX, neck.x, t)
     const z = THREE.MathUtils.lerp(outerZ, neck.z, t)
-    const dome = 0.007 * lScale * Math.pow(Math.abs(cosA), 1.2)
+    const dome = 0.004 * lScale * Math.pow(Math.abs(cosA), 1.3)
     const y = THREE.MathUtils.lerp(outerY, neck.y, t) + dome
     return new THREE.Vector3(x, y, z)
   })
@@ -599,8 +604,8 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
           ]
 
     // Anchor sleeve smoothly off the actual size-specific armhole centroid
-    const armholeCenterX = f.shoulderX + 0.008 * wScale
-    const armholeCenterY = 0.178 * lScale
+    const armholeCenterX = f.shoulderX + 0.005 * wScale
+    const armholeCenterY = 0.171 * lScale
     const sLen = f.sleeveLenScale
     const sRad = f.sleeveRadScale
 
@@ -612,58 +617,70 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
       radUp: number
       radFront: number
       dropUnderarm: number
+      ovalPinch: number
+      cuffBevel: number
     }
 
-    // Smooth 4-ring sleeve extrusion ending strictly at the open cuff rim (no inward fold-back)
+    // Relaxed non-circular hanging cotton sleeve: curves progressively downward under gravity,
+    // flattens gently front-to-back into an anatomical almond/oval cross-section (eliminating
+    // artificial tube-like cylinders), and softens slightly at the draped cuff opening.
     const stations: SleeveStation[] = [
       {
         dx: 0.022 * sLen,
-        dy: -0.018 * sLen,
-        cz: 0.002,
-        axisTiltRad: 0.72,
-        radUp: 0.083 * sRad,
-        radFront: 0.077 * sRad,
-        dropUnderarm: 0.004,
+        dy: -0.020 * sLen,
+        cz: 0.001,
+        axisTiltRad: 0.80,
+        radUp: 0.085 * sRad,
+        radFront: 0.068 * sRad,
+        dropUnderarm: 0.006,
+        ovalPinch: 0.07,
+        cuffBevel: 0.0,
       },
       {
-        dx: 0.058 * sLen,
-        dy: -0.064 * sLen,
+        dx: 0.054 * sLen,
+        dy: -0.068 * sLen,
+        cz: 0.003,
+        axisTiltRad: 1.03,
+        radUp: 0.081 * sRad,
+        radFront: 0.064 * sRad,
+        dropUnderarm: 0.006,
+        ovalPinch: 0.11,
+        cuffBevel: 0.003,
+      },
+      {
+        dx: 0.081 * sLen,
+        dy: -0.120 * sLen,
+        cz: 0.004,
+        axisTiltRad: 1.14,
+        radUp: 0.077 * sRad,
+        radFront: 0.060 * sRad,
+        dropUnderarm: 0.005,
+        ovalPinch: 0.14,
+        cuffBevel: 0.006,
+      },
+      {
+        dx: 0.101 * sLen,
+        dy: -0.166 * sLen,
         cz: 0.005,
-        axisTiltRad: 0.94,
-        radUp: 0.079 * sRad,
-        radFront: 0.075 * sRad,
-        dropUnderarm: 0.003,
-      },
-      {
-        dx: 0.090 * sLen,
-        dy: -0.114 * sLen,
-        cz: 0.007,
-        axisTiltRad: 1.02,
-        radUp: 0.075 * sRad,
-        radFront: 0.073 * sRad,
-        dropUnderarm: 0.002,
-      },
-      {
-        dx: 0.116 * sLen,
-        dy: -0.158 * sLen,
-        cz: 0.009,
-        axisTiltRad: 1.04,
-        radUp: 0.073 * sRad,
-        radFront: 0.071 * sRad,
-        dropUnderarm: 0.0,
+        axisTiltRad: 1.19,
+        radUp: 0.076 * sRad,
+        radFront: 0.058 * sRad,
+        dropUnderarm: 0.004,
+        ovalPinch: 0.16,
+        cuffBevel: 0.009,
       },
     ]
 
     const rings: number[][] = [armholeLoop]
     const stationCenters: THREE.Vector3[] = []
-    let lastTangent = new THREE.Vector3(side * Math.cos(1.04), -Math.sin(1.04), 0.03).normalize()
+    let lastTangent = new THREE.Vector3(side * Math.cos(1.19), -Math.sin(1.19), 0.02).normalize()
 
     for (const st of stations) {
       const ring: number[] = []
       const tangent = new THREE.Vector3(
         side * Math.cos(st.axisTiltRad),
         -Math.sin(st.axisTiltRad),
-        0.03,
+        0.02,
       ).normalize()
       lastTangent = tangent
       const worldFront = new THREE.Vector3(0, 0, 1)
@@ -687,11 +704,18 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
         const theta = (k / 8) * Math.PI * 2
         const cosT = Math.cos(theta)
         const sinT = Math.sin(theta)
+        // Almond / relaxed-oval shaping: broader soft outer shoulder edge, subtly tucked
+        // inner underarm edge, flatter front/back cloth panels, and subtle gravity bevel at cuff
+        const upperSoftness = cosT > 0 ? 1.0 + 0.04 * cosT : 1.0 - st.ovalPinch * Math.abs(cosT)
+        const frontFlatten = 1.0 - st.ovalPinch * 0.45 * sinT * sinT
         const sag = cosT < 0 ? st.dropUnderarm * Math.abs(cosT) : 0
+        // Slight asymmetric cotton hang so left and right openings look organically draped
+        const asymRipple = 0.0022 * Math.sin(theta * 2 + (side === 1 ? 0.5 : -0.7))
         const p = center
           .clone()
-          .addScaledVector(upVec, cosT * st.radUp)
-          .addScaledVector(frontVec, sinT * st.radFront)
+          .addScaledVector(upVec, cosT * st.radUp * upperSoftness + asymRipple)
+          .addScaledVector(frontVec, sinT * st.radFront * frontFlatten)
+          .addScaledVector(tangent, -cosT * st.cuffBevel)
         p.y -= sag
 
         ring.push(vertices.length)
@@ -802,97 +826,114 @@ function applyOrganicFabricDrapeAndAO(
     let disp = 0
     let ao = 1.0
 
-    // 1. Natural asymmetric lower-torso gravity drape columns (fading smoothly over chest print zone)
-    const lowerWeight = 1 - smoothstep(-0.35, 0.10, normY)
+    // 1. Natural asymmetric lower-torso vertical cotton drape columns (subtle across chest print zone,
+    //    richer organic hanging folds toward side seams and bottom hem)
+    const lowerWeight = 1 - smoothstep(-0.36, 0.14, normY)
     const printZoneAtten =
-      1 - 0.62 * (1 - smoothstep(0.02, 0.17 * (f.chestRx / 0.254), absX)) * smoothstep(-0.20, 0.08, normY)
+      1 - 0.50 * (1 - smoothstep(0.02, 0.18 * (f.chestRx / 0.254), absX)) * smoothstep(-0.22, 0.08, normY)
     const drapeWave =
-      0.54 * Math.sin(angle * 3.0 + 0.55 + normY * 2.2) +
-      0.34 * Math.sin(angle * 5.0 - 1.25 - normY * 3.6) +
-      0.22 * Math.cos(angle * 7.0 + 2.15 + normY * 1.9)
-    const torsoMask = 1 - smoothstep(f.chestRx * 0.92, f.chestRx * 1.18, absX)
-    const lowerDrape = 0.0056 * lowerWeight * printZoneAtten * torsoMask * drapeWave
+      0.52 * Math.sin(angle * 3.0 + 0.62 + normY * 2.4) +
+      0.36 * Math.sin(angle * 5.0 - 1.35 - normY * 3.4) +
+      0.24 * Math.cos(angle * 7.0 + 2.05 + normY * 1.8) +
+      0.14 * Math.sin(angle * 9.0 - 0.5 + normY * 1.2)
+    const torsoMask = 1 - smoothstep(f.chestRx * 0.90, f.chestRx * 1.14, absX)
+    const lowerDrape = 0.0082 * lowerWeight * printZoneAtten * torsoMask * drapeWave
     disp += lowerDrape
 
-    // Gentle asymmetric bottom hem drape wave (~2.2mm) so the open hem hangs organically
-    const hemWaveWeight = 1 - smoothstep(-0.36, -0.26, normY)
-    p.y +=
-      0.0022 *
-      hemWaveWeight *
-      torsoMask *
-      (0.6 * Math.sin(angle * 3.0 + 0.8) + 0.4 * Math.cos(angle * 5.0 - 0.7))
+    // Natural asymmetric bottom hem draping wave (~4.0mm vertical undulation + subtle outward flare)
+    const hemWaveWeight = 1 - smoothstep(-0.36, -0.23, normY)
+    const hemAsym =
+      0.55 * Math.sin(angle * 3.0 + 0.85) +
+      0.35 * Math.cos(angle * 5.0 - 0.65) +
+      0.18 * Math.sin(angle * 2.0 + 1.9)
+    p.y += 0.0038 * hemWaveWeight * torsoMask * hemAsym
+    disp += 0.0026 * hemWaveWeight * torsoMask * Math.cos(angle * 4.0 - 0.4)
 
     if (lowerDrape < 0) {
-      ao -= Math.min(0.09, Math.abs(lowerDrape) * 16)
+      ao -= Math.min(0.12, Math.abs(lowerDrape) * 16)
     }
 
-    // 2. Soft diagonal underarm drape folds radiating from armpits
+    // 2. Natural diagonal underarm tension creases radiating from armpits toward chest, scapula & ribs
     for (const side of [1, -1] as const) {
       const dx = p.x - side * armpitX
       const dy = p.y - f.armpitY
-      const dz = p.z - 0.004
+      const dz = p.z - 0.003
       const distArmpit = Math.hypot(dx, dy, dz)
 
-      if (distArmpit < 0.21) {
-        const falloff = Math.exp(-Math.pow(distArmpit / 0.115, 2))
-        const diagCoord = dx * side * 0.72 + dy * 0.69
-        const foldPhase = diagCoord * 46 + dz * side * 14 + (side === 1 ? 0.25 : -0.45)
-        const foldWave = Math.sin(foldPhase) * Math.exp(-Math.pow((normY - 0.065) / 0.125, 2))
-        const armpitFold = 0.0040 * falloff * foldWave
+      if (distArmpit < 0.23) {
+        const falloff = Math.exp(-Math.pow(distArmpit / 0.125, 2))
+        const diagCoord = dx * side * 0.70 + dy * 0.71
+        const foldPhase = diagCoord * 44 + dz * side * 16 + (side === 1 ? 0.35 : -0.55)
+        const foldWave = Math.sin(foldPhase) * Math.exp(-Math.pow((normY - 0.06) / 0.14, 2))
+        const armpitFold = 0.0056 * falloff * foldWave
         disp += armpitFold
 
         const creviceAO =
-          0.18 *
-          Math.exp(-Math.pow(distArmpit / 0.065, 2)) *
+          0.22 *
+          Math.exp(-Math.pow(distArmpit / 0.070, 2)) *
           (1 - smoothstep(0.05, 0.13, Math.abs(p.z)))
         ao -= creviceAO
         if (armpitFold < 0) {
-          ao -= Math.min(0.08, Math.abs(armpitFold) * 18)
+          ao -= Math.min(0.10, Math.abs(armpitFold) * 18)
         }
       }
     }
 
-    // 3. Soft natural hanging creases along the inner underside of both sleeves
-    if (absX > f.chestRx * 0.95) {
-      const sleeveProgress = smoothstep(f.chestRx * 0.95, f.chestRx * 1.38, absX)
-      const innerUnderside = smoothstep(0.15, 0.01, normY)
+    // 2b. Subtle clavicle / upper-shoulder fabric tension ripples
+    if (normY > 0.16 && normY < 0.29 && absX > 0.075 * f.collarScale && absX < f.shoulderX * 0.98) {
+      const shoulderTension =
+        0.0022 *
+        Math.sin((absX * 34 + normY * 22) * (p.x >= 0 ? 1 : -1) + (p.z >= 0 ? 0.4 : -0.5)) *
+        smoothstep(0.16, 0.22, normY) *
+        (1 - smoothstep(0.26, 0.31, normY))
+      disp += shoulderTension
+      if (shoulderTension < 0) {
+        ao -= Math.min(0.05, Math.abs(shoulderTension) * 18)
+      }
+    }
+
+    // 3. Soft natural hanging creases & oval cuff relaxation along both sleeves
+    if (absX > f.chestRx * 0.92) {
+      const sleeveProgress = smoothstep(f.chestRx * 0.92, f.chestRx * 1.36, absX)
+      const innerUnderside = smoothstep(0.17, 0.00, normY)
       const sideSign = Math.sign(p.x)
       const sleeveFold =
-        0.0032 *
+        0.0048 *
         sleeveProgress *
         innerUnderside *
-        Math.sin((p.z * 36 + p.y * 28) * sideSign + (sideSign > 0 ? 0.6 : -0.3))
+        (0.7 * Math.sin((p.z * 38 + p.y * 30) * sideSign + (sideSign > 0 ? 0.6 : -0.35)) +
+          0.3 * Math.cos((p.z * 22 - p.y * 24) * sideSign))
       disp += sleeveFold
       if (sleeveFold < 0) {
-        ao -= Math.min(0.07, Math.abs(sleeveFold) * 19)
+        ao -= Math.min(0.10, Math.abs(sleeveFold) * 20)
       }
     }
 
     // 4. Subtle set-in armscye seam indentation
     if (vertRegionMask[i] === 3) {
-      disp -= 0.0008
-      ao -= 0.042
+      disp -= 0.0010
+      ao -= 0.052
     }
 
     // 5. Subtle double-needle coverstitch indentation ~1.9cm above bottom hem
     if (absX < f.chestRx * 1.05 && p.y > f.hemY + 0.013 && p.y < f.hemY + 0.025) {
       const stitchDist = Math.abs(p.y - (f.hemY + 0.019))
       const stitchGroove = Math.exp(-Math.pow(stitchDist / 0.0026, 2))
-      disp -= 0.00055 * stitchGroove
-      ao -= 0.028 * stitchGroove
+      disp -= 0.0006 * stitchGroove
+      ao -= 0.032 * stitchGroove
     }
 
-    // 6. Gentle collar seam shadow right beneath ribbed neckline band
-    if (p.y > f.frontCollarDipY - 0.025 && absX < 0.12 * f.collarScale) {
+    // 6. Gentle collar seam shadow right beneath welded ribbed neckline band
+    if (p.y > f.frontCollarDipY - 0.028 && absX < 0.13 * f.collarScale) {
       const neckPt = evaluateNecklineContour(angle, f)
       const distNeck = p.distanceTo(neckPt)
-      if (distNeck < 0.024) {
-        ao -= 0.085 * Math.exp(-Math.pow(distNeck / 0.011, 2))
+      if (distNeck < 0.026) {
+        ao -= 0.095 * Math.exp(-Math.pow(distNeck / 0.012, 2))
       }
     }
 
     p.addScaledVector(n, disp)
-    aoValues[i] = THREE.MathUtils.clamp(ao, 0.62, 1.0)
+    aoValues[i] = THREE.MathUtils.clamp(ao, 0.56, 1.0)
   }
 
   return aoValues
@@ -1040,9 +1081,11 @@ function buildSolidifiedInteriorsAndRims(
   innerLining: THREE.BufferGeometry
   sleeveCaps: THREE.BufferGeometry
   hemRings: THREE.BufferGeometry
+  collar: THREE.BufferGeometry
+  neckTape: THREE.BufferGeometry
 } {
   const numVerts = mesh.vertices.length
-  const { hemEdges, leftCuffEdges, rightCuffEdges } = findBoundaryEdges(mesh)
+  const { hemEdges, leftCuffEdges, rightCuffEdges, neckEdges } = findBoundaryEdges(mesh)
 
   const innerVerts: THREE.Vector3[] = new Array(numVerts)
   const innerNormals: THREE.Vector3[] = new Array(numVerts)
@@ -1257,21 +1300,34 @@ function buildSolidifiedInteriorsAndRims(
     [...leftCuffEdges, ...rightCuffEdges],
   )
 
-  // Flush twin double-needle coverstitch lines generated directly from the exact draped boundary loops!
+  // Flush twin double-needle coverstitch lines at hem, sleeve cuffs, and single neckline topstitch!
   const hemRings = buildExactLoopCoverstitchGeometry(
     mesh,
     outerNormals,
     hemEdges,
     leftCuffEdges,
     rightCuffEdges,
+    neckEdges,
   )
 
-  return { innerLining, sleeveCaps, hemRings }
+  // Single continuous ribbed crew-neck collar welded seamlessly onto the EXACT subdivided
+  // exterior + interior neckline boundary loops (eliminating overlapping bands, strips, or gaps!)
+  const { collar, neckTape } = buildWeldedCollarAndNeckTape(
+    mesh,
+    outerNormals,
+    innerVerts,
+    innerNormals,
+    outerAO,
+    innerAO,
+    neckEdges,
+  )
+
+  return { innerLining, sleeveCaps, hemRings, collar, neckTape }
 }
 
 /**
- * Build flush double-needle tonal coverstitch bands ~1.7cm inset from the exact draped
- * bottom hem and both sleeve cuff boundary loops (zero raycast drift, zero clipping).
+ * Build flush double-needle tonal coverstitch bands inset from the exact draped bottom hem,
+ * both sleeve cuffs, and subtle single-needle neckline seam stitching (zero clipping).
  */
 function buildExactLoopCoverstitchGeometry(
   mesh: QuadMesh,
@@ -1279,6 +1335,7 @@ function buildExactLoopCoverstitchGeometry(
   hemEdges: readonly DirectedBoundaryEdge[],
   leftCuffEdges: readonly DirectedBoundaryEdge[],
   rightCuffEdges: readonly DirectedBoundaryEdge[],
+  neckEdges: readonly DirectedBoundaryEdge[],
 ): THREE.BufferGeometry {
   const positions: number[] = []
   const normals: number[] = []
@@ -1361,10 +1418,11 @@ function buildExactLoopCoverstitchGeometry(
     }
   }
 
-  // Twin coverstitch lines ~1.6cm and ~1.95cm above bottom hem and sleeve cuffs
+  // Twin coverstitch lines ~1.6cm and ~1.95cm above bottom hem and sleeve cuffs + neckline topstitch
   appendStitchAlongEdges(hemEdges, [0.016, 0.0195])
   appendStitchAlongEdges(leftCuffEdges, [0.014, 0.0175])
   appendStitchAlongEdges(rightCuffEdges, [0.014, 0.0175])
+  appendStitchAlongEdges(neckEdges, [0.0028])
 
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -1374,124 +1432,251 @@ function buildExactLoopCoverstitchGeometry(
 }
 
 /**
- * Preserved flat 1x1 ribbed crew-neck collar band wrapping seamlessly over both the
- * exterior and solidified interior neckline perimeter with zero gaps.
+ * Walk a closed chain of directed boundary half-edges into an exact ordered vertex loop.
  */
-function buildRibbedCollarGeometry(f: DerivedScaleFactors): THREE.BufferGeometry {
-  const ringSegs = 80
-  const profilePts: ReadonlyArray<readonly [number, number, number]> = [
-    [0.0028, -0.0098, 0.88],
-    [0.0034, -0.0040, 0.96],
-    [0.0031, 0.0036, 1.00],
-    [0.0019, 0.0098, 1.00],
-    [0.0000, 0.0114, 0.99],
-    [-0.0024, 0.0102, 0.92],
-    [-0.0034, 0.0040, 0.84],
-    [-0.0034, -0.0048, 0.78],
-    [-0.0024, -0.0105, 0.74],
-    [0.0004, -0.0108, 0.82],
+function extractOrderedBoundaryLoop(edges: readonly DirectedBoundaryEdge[]): number[] {
+  if (edges.length === 0) {
+    return []
+  }
+  const nextByVert = new Map<number, number>()
+  for (const edge of edges) {
+    nextByVert.set(edge.u, edge.v)
+  }
+  const loop: number[] = []
+  const visited = new Set<number>()
+  let curr: number | undefined = edges[0].u
+  while (curr !== undefined && !visited.has(curr)) {
+    visited.add(curr)
+    loop.push(curr)
+    curr = nextByVert.get(curr)
+  }
+  return loop
+}
+
+/**
+ * Build a SINGLE continuous 1x1 ribbed crew-neck collar band welded directly onto the EXACT
+ * subdivided exterior torso neckline (`mesh.vertices`) and solidified interior neckline
+ * (`innerVerts`), plus a flush woven cotton back-neck twill tape seated cleanly on the interior
+ * rear wall below the collar seam.
+ *
+ * Eliminates every source of multiple overlapping bands, floating rims, or interior gaps because
+ * the collar's start and end loops coincide mathematically with the exterior and interior shell edges.
+ */
+function buildWeldedCollarAndNeckTape(
+  mesh: QuadMesh,
+  outerNormals: THREE.Vector3[],
+  innerVerts: THREE.Vector3[],
+  innerNormals: THREE.Vector3[],
+  outerAO: Float32Array,
+  innerAO: Float32Array,
+  neckEdges: readonly DirectedBoundaryEdge[],
+): { collar: THREE.BufferGeometry; neckTape: THREE.BufferGeometry } {
+  const loop = extractOrderedBoundaryLoop(neckEdges)
+  const nLoop = loop.length
+  if (nLoop < 4) {
+    return { collar: new THREE.BufferGeometry(), neckTape: new THREE.BufferGeometry() }
+  }
+
+  // Compute smoothed tangent, natural collar upward-inward rise direction, and perpendicular
+  // outward direction at every vertex of the exact subdivided neckline loop.
+  const tangents: THREE.Vector3[] = new Array(nLoop)
+  const collarUpDirs: THREE.Vector3[] = new Array(nLoop)
+  const collarOutDirs: THREE.Vector3[] = new Array(nLoop)
+  const loopArcU: number[] = new Array(nLoop + 1)
+  loopArcU[0] = 0
+
+  for (let i = 0; i < nLoop; i += 1) {
+    const pPrev = mesh.vertices[loop[(i - 1 + nLoop) % nLoop]]
+    const pCurr = mesh.vertices[loop[i]]
+    const pNext = mesh.vertices[loop[(i + 1) % nLoop]]
+
+    const tan = pNext.clone().sub(pPrev)
+    if (tan.lengthSq() < 1e-12) {
+      tan.set(1, 0, 0)
+    } else {
+      tan.normalize()
+    }
+    tangents[i] = tan
+
+    const nOut = outerNormals[loop[i]]
+    // For CCW torso quads, T x N_out points cleanly upward-inward out of the neckline opening!
+    const rawUp = new THREE.Vector3().crossVectors(tan, nOut)
+    if (rawUp.y < 0) {
+      rawUp.negate()
+    }
+    // Gently blend slightly toward vertical (+Y) and slightly inward toward neck center so the
+    // ribbed crew-neck band hugs the natural neck silhouette cleanly from front scoop to back nape
+    const radialIn = new THREE.Vector3(-pCurr.x, 0, -pCurr.z)
+    if (radialIn.lengthSq() > 1e-10) {
+      radialIn.normalize()
+    }
+    const bandUp = rawUp
+      .normalize()
+      .multiplyScalar(0.68)
+      .addScaledVector(new THREE.Vector3(0, 1, 0), 0.24)
+      .addScaledVector(radialIn, 0.14)
+      .normalize()
+    collarUpDirs[i] = bandUp
+
+    // Orthogonal outward axis perpendicular to both tangent and bandUp
+    const outAxis = new THREE.Vector3().crossVectors(bandUp, tan).normalize()
+    if (outAxis.dot(nOut) < 0) {
+      outAxis.negate()
+    }
+    collarOutDirs[i] = outAxis
+
+    loopArcU[i + 1] = loopArcU[i] + pCurr.distanceTo(pNext)
+  }
+
+  const totalArc = Math.max(1e-5, loopArcU[nLoop])
+
+  // Single continuous folded 1x1 ribbed crew-neck cross-section:
+  // Station 0 is welded EXACTLY at pOut (exterior seam); Station 9 is welded EXACTLY at pIn (interior seam).
+  // Natural ~18.5mm rib band height and ~3.4mm folded double-layer thickness (no chunky rubber ring!).
+  const profileSpec: ReadonlyArray<{
+    kind: 'pOut' | 'pIn' | 'offset'
+    outExtra: number
+    upM: number
+    aoFactor: number
+  }> = [
+    { kind: 'pOut', outExtra: 0, upM: 0, aoFactor: 0.86 },
+    { kind: 'offset', outExtra: 0.0011, upM: 0.0022, aoFactor: 0.95 },
+    { kind: 'offset', outExtra: 0.0014, upM: 0.0080, aoFactor: 1.00 },
+    { kind: 'offset', outExtra: 0.0011, upM: 0.0142, aoFactor: 1.00 },
+    { kind: 'offset', outExtra: 0.0003, upM: 0.0176, aoFactor: 0.99 },
+    { kind: 'offset', outExtra: -0.0009, upM: 0.0185, aoFactor: 0.96 },
+    { kind: 'offset', outExtra: -0.0021, upM: 0.0172, aoFactor: 0.90 },
+    { kind: 'offset', outExtra: -0.0028, upM: 0.0125, aoFactor: 0.84 },
+    { kind: 'offset', outExtra: -0.0027, upM: 0.0055, aoFactor: 0.78 },
+    { kind: 'pIn', outExtra: 0, upM: 0, aoFactor: 0.75 },
   ]
 
-  const numProf = profilePts.length
+  const numProf = profileSpec.length
   const positions: number[] = []
   const uvs: number[] = []
   const colors: number[] = []
   const indices: number[] = []
 
-  const eps = 0.01
-  for (let ir = 0; ir <= ringSegs; ir += 1) {
-    const u = ir / ringSegs
-    const angle = u * Math.PI * 2
-    const center = evaluateNecklineContour(angle, f)
-    const pNext = evaluateNecklineContour(angle + eps, f)
-    const pPrev = evaluateNecklineContour(angle - eps, f)
-    const tangent = pNext.sub(pPrev).normalize()
+  for (let ir = 0; ir <= nLoop; ir += 1) {
+    const idx = ir % nLoop
+    const vi = loop[idx]
+    const pOut = mesh.vertices[vi]
+    const pIn = innerVerts[vi]
+    const seamMid = pOut.clone().add(pIn).multiplyScalar(0.5)
+    const halfT = pOut.distanceTo(pIn) * 0.5
+    const bandUp = collarUpDirs[idx]
+    const outAxis = collarOutDirs[idx]
+    const u = loopArcU[ir] / totalArc
 
-    const radialOut = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)).normalize()
-    const upAxis = new THREE.Vector3(0, 1, 0)
-      .addScaledVector(radialOut, -0.34)
-      .normalize()
-    const outAxis = new THREE.Vector3().crossVectors(tangent, upAxis).normalize()
-    if (outAxis.dot(radialOut) < 0) {
-      outAxis.negate()
-    }
-    const bandUp = new THREE.Vector3().crossVectors(outAxis, tangent).normalize()
-    if (bandUp.y < 0) {
-      bandUp.negate()
-    }
-
-    for (let ip = 0; ip <= numProf; ip += 1) {
-      const [outOff, upOff, ao] = profilePts[ip % numProf]
-      const v = ip / numProf
-      const vx = center.x + outAxis.x * outOff + bandUp.x * upOff
-      const vy = center.y + outAxis.y * outOff + bandUp.y * upOff
-      const vz = center.z + outAxis.z * outOff + bandUp.z * upOff
-      positions.push(vx, vy, vz)
+    for (let ip = 0; ip < numProf; ip += 1) {
+      const spec = profileSpec[ip]
+      const v = ip / (numProf - 1)
+      let pt: THREE.Vector3
+      if (spec.kind === 'pOut') {
+        pt = pOut
+      } else if (spec.kind === 'pIn') {
+        pt = pIn
+      } else {
+        const outCoord = spec.outExtra >= 0 ? halfT + spec.outExtra : spec.outExtra
+        pt = seamMid
+          .clone()
+          .addScaledVector(outAxis, outCoord)
+          .addScaledVector(bandUp, spec.upM)
+      }
+      const baseAo = THREE.MathUtils.lerp(outerAO[vi], innerAO[vi], v)
+      const ao = THREE.MathUtils.clamp(baseAo * spec.aoFactor, 0.35, 1.0)
+      positions.push(pt.x, pt.y, pt.z)
       uvs.push(u, v)
       colors.push(ao, ao, ao)
     }
   }
 
-  const stride = numProf + 1
-  for (let ir = 0; ir < ringSegs; ir += 1) {
-    for (let ip = 0; ip < numProf; ip += 1) {
-      const a = ir * stride + ip
+  for (let ir = 0; ir < nLoop; ir += 1) {
+    for (let ip = 0; ip < numProf - 1; ip += 1) {
+      const a = ir * numProf + ip
       const b = a + 1
-      const c = (ir + 1) * stride + ip
+      const c = (ir + 1) * numProf + ip
       const d = c + 1
-      indices.push(a, c, b)
-      indices.push(b, c, d)
+      // Verified outward FrontSide winding: (b - a) x (c - a) = (+bandUp) x (+T) = +outAxis on exterior,
+      // +bandUp on top lip, and -outAxis (+inward) on interior face!
+      indices.push(a, b, c)
+      indices.push(b, d, c)
     }
   }
 
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geo.setIndex(indices)
-  geo.computeVertexNormals()
-  return geo
-}
+  const collar = new THREE.BufferGeometry()
+  collar.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  collar.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  collar.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  collar.setIndex(indices)
+  collar.computeVertexNormals()
 
-/**
- * Subtle woven cotton back-neck seam tape seated cleanly inside the solidified rear collar seam.
- */
-function buildNeckTapeGeometry(f: DerivedScaleFactors): THREE.BufferGeometry {
-  const segs = 32
-  const positions: number[] = []
-  const uvs: number[] = []
-  const indices: number[] = []
+  // Subtle woven cotton back-neck seam tape seated cleanly flush (+0.45mm) on the rear interior wall
+  // strictly below the welded collar seam (never clipping exterior cloth or floating as an extra ring).
+  const tapePositions: number[] = []
+  const tapeNormals: number[] = []
+  const tapeUvs: number[] = []
+  const tapeIndices: number[] = []
 
-  const aStart = Math.PI * 1.07
-  const aEnd = Math.PI * 1.93
-  for (let i = 0; i <= segs; i += 1) {
-    const u = i / segs
-    const angle = THREE.MathUtils.lerp(aStart, aEnd, u)
-    const pt = evaluateNecklineContour(angle, f)
-    const radialIn = new THREE.Vector3(-Math.cos(angle), 0, -Math.sin(angle)).normalize()
-    // Seated 3.2mm inside the neckline contour so it sits cleanly flush on the inner cotton wall
-    const topP = pt.clone().addScaledVector(radialIn, 0.0034)
-    topP.y -= 0.0092
-    const botP = pt.clone().addScaledVector(radialIn, 0.0020)
-    botP.y -= 0.0178
-    positions.push(topP.x, topP.y, topP.z, botP.x, botP.y, botP.z)
-    uvs.push(u, 0, u, 1)
+  // Collect contiguous rear arc indices where z < -0.008 (shoulder-to-shoulder back nape)
+  const rearIdxOrder: number[] = []
+  // Rotate loop start so rear arc is contiguous without wraparound
+  let frontStart = 0
+  let maxZ = -Infinity
+  for (let i = 0; i < nLoop; i += 1) {
+    if (mesh.vertices[loop[i]].z > maxZ) {
+      maxZ = mesh.vertices[loop[i]].z
+      frontStart = i
+    }
   }
-  for (let i = 0; i < segs; i += 1) {
-    const a = i * 2
-    const b = a + 1
-    const c = (i + 1) * 2
-    const d = c + 1
-    indices.push(a, b, c)
-    indices.push(b, d, c)
+  for (let step = 0; step < nLoop; step += 1) {
+    const idx = (frontStart + step) % nLoop
+    if (mesh.vertices[loop[idx]].z < -0.008) {
+      rearIdxOrder.push(idx)
+    }
   }
 
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geo.setIndex(indices)
-  geo.computeVertexNormals()
-  return geo
+  const nTape = rearIdxOrder.length
+  if (nTape >= 2) {
+    for (let k = 0; k < nTape; k += 1) {
+      const idx = rearIdxOrder[k]
+      const vi = loop[idx]
+      const pIn = innerVerts[vi]
+      const nIn = innerNormals[vi]
+      const downDir = collarUpDirs[idx].clone().negate()
+      const u = k / (nTape - 1)
+
+      const topP = pIn
+        .clone()
+        .addScaledVector(downDir, 0.0018)
+        .addScaledVector(nIn, 0.00055)
+      const botP = pIn
+        .clone()
+        .addScaledVector(downDir, 0.0102)
+        .addScaledVector(nIn, 0.00055)
+
+      tapePositions.push(topP.x, topP.y, topP.z, botP.x, botP.y, botP.z)
+      tapeNormals.push(nIn.x, nIn.y, nIn.z, nIn.x, nIn.y, nIn.z)
+      tapeUvs.push(u, 0, u, 1)
+    }
+    for (let k = 0; k < nTape - 1; k += 1) {
+      const a = k * 2
+      const b = a + 1
+      const c = (k + 1) * 2
+      const d = c + 1
+      // Verified FrontSide winding: (b - a) x (c - a) = downDir x (+T) = +nIn (pointing into neck cavity)
+      tapeIndices.push(a, b, c)
+      tapeIndices.push(b, d, c)
+    }
+  }
+
+  const neckTape = new THREE.BufferGeometry()
+  neckTape.setAttribute('position', new THREE.Float32BufferAttribute(tapePositions, 3))
+  neckTape.setAttribute('normal', new THREE.Float32BufferAttribute(tapeNormals, 3))
+  neckTape.setAttribute('uv', new THREE.Float32BufferAttribute(tapeUvs, 2))
+  neckTape.setIndex(tapeIndices)
+
+  return { collar, neckTape }
 }
 
 interface TriRecord {
@@ -1836,17 +2021,14 @@ export function createProceduralTShirtGeometries(
   const leftSleeve = extractRegionBufferGeometry(subdivided, outerNormals, outerAO, 'left_sleeve')
   const rightSleeve = extractRegionBufferGeometry(subdivided, outerNormals, outerAO, 'right_sleeve')
 
-  // True thin-shell solidified hollow interiors + rounded folded bottom hem & sleeve cuff rims
-  const { innerLining, sleeveCaps, hemRings } = buildSolidifiedInteriorsAndRims(
+  // True thin-shell solidified hollow interiors, rounded folded rims, single welded collar, and flush neck tape
+  const { innerLining, sleeveCaps, hemRings, collar, neckTape } = buildSolidifiedInteriorsAndRims(
     subdivided,
     outerNormals,
     outerAO,
     f,
     sleeveAxisRef,
   )
-
-  const collar = buildRibbedCollarGeometry(f)
-  const neckTape = buildNeckTapeGeometry(f)
 
   // Project all four calibrated print meshes directly onto the sculpted exterior surface
   const projector = createSurfaceProjector(subdivided, outerNormals, outerAO)
