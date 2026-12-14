@@ -38,6 +38,12 @@ import {
 } from '../src/utils/tshirtGeometry.ts'
 import { computeAdaptiveCottonPalette } from '../src/utils/fabricMaterials.ts'
 import {
+  PROVISIONAL_SIZE_CHART,
+  buildSurfacePlanarGeometryCm,
+  extractGarment3DSizeParams,
+} from '../src/utils/garmentCalibration.ts'
+import { computePlanarArtworkMeasurements } from '../src/utils/garmentMeasurements.ts'
+import {
   resolveBackendAssetUrl,
   serializeSurfacesToApi,
 } from '../src/services/apiClient.ts'
@@ -1163,4 +1169,89 @@ test('artwork asset URL resolution and shared CORS-safe asset cache handle dedup
     URL.revokeObjectURL = origRevokeObj
     clearArtworkAssetCache()
   }
+})
+
+test('garment-shaped planar coordinates and live physical measurements compute accurate collar, side, hem, sleeve, and rotated clearances', () => {
+  // Centered 20x20cm artwork on Size M Front (51cm flat chest, 72cm length, collar dip 8cm, print top 15cm, print 30x40cm)
+  const frontPlacement = {
+    activeVariantId: 'art-m1',
+    originalAssetId: 'art-m1',
+    activeVariantType: 'original' as const,
+    fileUrl: '/api/v1/artworks/art-m1/file',
+    pixelWidth: 2400,
+    pixelHeight: 2400,
+    hasTransparency: true,
+    x: 0.5,
+    y: 0.5,
+    widthCm: 20,
+    heightCm: 20,
+    rotation: 0,
+    aspectRatioLocked: true,
+    isLocked: false,
+  }
+
+  const m0 = computePlanarArtworkMeasurements(frontPlacement, 'front', SAMPLE_GARMENT)
+  assert.ok(m0)
+  // Print top = 8 + 7 = 15cm, center Y = 15 + 20 = 35cm, bbox top = 25cm -> from front collar (8cm) = 17.0cm
+  assert.equal(m0.fromTopReferenceCm, 17.0)
+  // Bottom hem = 72cm, bbox bottom = 45cm -> from bottom hem = 27.0cm
+  assert.equal(m0.fromBottomBoundaryCm, 27.0)
+  // Symmetric left/right side clearances (~15.2cm each) and 0.0cm center offset
+  assert.equal(m0.horizontalCenterOffsetCm, 0)
+  assert.ok(Math.abs(m0.fromLeftEdgeCm - m0.fromRightEdgeCm) < 0.05)
+  assert.ok(m0.fromLeftEdgeCm > 14 && m0.fromLeftEdgeCm < 16.5)
+  assert.equal(m0.isRotated, false)
+  assert.equal(m0.intrinsicWidthCm, 20)
+  assert.equal(m0.bbox.width, 20)
+
+  // Rotating 45 degrees keeps intrinsic size 20x20cm while expanding rotated bounding box to ~28.3x28.3cm
+  const m45 = computePlanarArtworkMeasurements({ ...frontPlacement, rotation: 45 }, 'front', SAMPLE_GARMENT)
+  assert.ok(m45)
+  assert.equal(m45.isRotated, true)
+  assert.equal(m45.intrinsicWidthCm, 20)
+  assert.equal(m45.intrinsicHeightCm, 20)
+  assert.ok(Math.abs(m45.bbox.width - 28.3) < 0.15)
+  assert.ok(m45.fromTopReferenceCm < m0.fromTopReferenceCm)
+  assert.ok(m45.fromLeftEdgeCm < m0.fromLeftEdgeCm)
+
+  // Left sleeve planar measurements (10x10cm printable 5cm below shoulder seam on 21cm sleeve)
+  const sleeveM = computePlanarArtworkMeasurements(
+    { ...frontPlacement, widthCm: 8, heightCm: 8, x: 0.5, y: 0.5 },
+    'left_sleeve',
+    SAMPLE_GARMENT,
+  )
+  assert.ok(sleeveM)
+  assert.equal(sleeveM.topReferenceLabel, 'Shoulder Seam')
+  assert.equal(sleeveM.bottomBoundaryLabel, 'Sleeve Cuff')
+  // Printable top = 5cm, center Y = 10cm, halfH = 4cm -> bbox top = 6.0cm below shoulder, cuff = 21cm -> 7.0cm above cuff
+  assert.equal(sleeveM.fromTopReferenceCm, 6.0)
+  assert.equal(sleeveM.fromBottomBoundaryCm, 7.0)
+  assert.ok(sleeveM.fromLeftEdgeCm > 4 && sleeveM.fromRightEdgeCm > 4)
+
+  // Negative clearance reported honestly when artwork extends past printable/garment edge
+  const shifted = computePlanarArtworkMeasurements(
+    { ...frontPlacement, x: 1.45, widthCm: 24, heightCm: 24 },
+    'front',
+    SAMPLE_GARMENT,
+  )
+  assert.ok(shifted)
+  assert.ok(shifted.fromRightEdgeCm < 0, 'Expected negative right clearance past garment edge')
+  assert.ok(shifted.printableClearance.right < 0)
+
+  // Uncalibrated garment returns null honestly (never fabricates cm measurements)
+  const uncalGarment: GarmentRecord = {
+    ...SAMPLE_GARMENT,
+    surface_config: {
+      calibration_status: 'uncalibrated',
+      surfaces: { front: null, back: null, left_sleeve: null, right_sleeve: null },
+    },
+  }
+  assert.equal(computePlanarArtworkMeasurements(frontPlacement, 'front', uncalGarment), null)
+
+  // Verify coherent size progression across S..XXL chart and planar outline monotonicity
+  const sPlanar = buildSurfacePlanarGeometryCm('front', PROVISIONAL_SIZE_CHART.S)
+  const xxlPlanar = buildSurfacePlanarGeometryCm('front', PROVISIONAL_SIZE_CHART.XXL)
+  assert.ok(xxlPlanar.bottomBoundaryY > sPlanar.bottomBoundaryY)
+  assert.ok(xxlPlanar.printableRect.width > sPlanar.printableRect.width)
+  assert.equal(extractGarment3DSizeParams(SAMPLE_GARMENT).chestWidthCm, 51)
 })
