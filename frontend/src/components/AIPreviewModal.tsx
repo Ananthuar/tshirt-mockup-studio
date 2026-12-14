@@ -11,8 +11,8 @@
  */
 
 import { useRef, useState } from 'react'
-import { resolveBackendAssetUrl } from '../services/apiClient.ts'
 import { useDesignStore } from '../store/useDesignStore.ts'
+import { useArtworkAsset } from '../utils/artworkAssetCache.ts'
 import type { SurfaceName } from '../types/api.ts'
 import type { PendingAIPreview, SurfacePlacementState } from '../types/design.ts'
 import { SURFACE_LABELS } from '../types/design.ts'
@@ -72,8 +72,10 @@ function AIPreviewDialogBody({
   } | null>(null)
 
   const isEnhancement = preview.kind === 'upscale'
-  const beforeUrl = resolveBackendAssetUrl(preview.sourceArtwork.file_url)
-  const afterUrl = resolveBackendAssetUrl(preview.resultArtwork.file_url)
+  const beforeAsset = useArtworkAsset(preview.sourceArtwork.file_url)
+  const afterAsset = useArtworkAsset(preview.resultArtwork.file_url)
+  const beforeUrl = beforeAsset.objectUrl
+  const afterUrl = afterAsset.objectUrl
 
   // Always compute live effective DPI at the artwork's current physical cm dimensions.
   const beforeValidation = evaluateSurfaceValidation(
@@ -280,13 +282,19 @@ function AIPreviewDialogBody({
             >
               {/* Full-frame AFTER layer (underneath right side) */}
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-                <img
-                  src={afterUrl}
-                  alt="After AI processing"
-                  draggable={false}
-                  style={imageTransformStyle}
-                  className="max-h-full max-w-full object-contain"
-                />
+                {afterUrl ? (
+                  <img
+                    src={afterUrl}
+                    alt="After AI processing"
+                    draggable={false}
+                    style={imageTransformStyle}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {afterAsset.status === 'error' ? 'After preview failed to load' : 'Loading result…'}
+                  </span>
+                )}
               </div>
 
               {/* Clipped BEFORE layer (left side up to sliderPct) */}
@@ -294,13 +302,19 @@ function AIPreviewDialogBody({
                 className="pointer-events-none absolute inset-0 flex items-center justify-center p-4"
                 style={{ clipPath: `inset(0 ${100 - sliderPct}% 0 0)` }}
               >
-                <img
-                  src={beforeUrl}
-                  alt="Before AI processing"
-                  draggable={false}
-                  style={imageTransformStyle}
-                  className="max-h-full max-w-full object-contain"
-                />
+                {beforeUrl ? (
+                  <img
+                    src={beforeUrl}
+                    alt="Before AI processing"
+                    draggable={false}
+                    style={imageTransformStyle}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {beforeAsset.status === 'error' ? 'Before preview failed to load' : 'Loading original…'}
+                  </span>
+                )}
               </div>
 
               {/* Floating Before / After Labels */}
@@ -389,13 +403,19 @@ function AIPreviewDialogBody({
                   zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''
                 }`}
               >
-                <img
-                  src={beforeUrl}
-                  alt="Before AI processing"
-                  draggable={false}
-                  style={imageTransformStyle}
-                  className="max-h-full max-w-full object-contain"
-                />
+                {beforeUrl ? (
+                  <img
+                    src={beforeUrl}
+                    alt="Before AI processing"
+                    draggable={false}
+                    style={imageTransformStyle}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {beforeAsset.status === 'error' ? 'Before preview unavailable' : 'Loading…'}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -417,13 +437,19 @@ function AIPreviewDialogBody({
                   zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''
                 }`}
               >
-                <img
-                  src={afterUrl}
-                  alt="After AI processing"
-                  draggable={false}
-                  style={imageTransformStyle}
-                  className="max-h-full max-w-full object-contain"
-                />
+                {afterUrl ? (
+                  <img
+                    src={afterUrl}
+                    alt="After AI processing"
+                    draggable={false}
+                    style={imageTransformStyle}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                ) : (
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {afterAsset.status === 'error' ? 'After preview unavailable' : 'Loading…'}
+                  </span>
+                )}
               </div>
             </div>
           </div>

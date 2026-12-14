@@ -13,7 +13,7 @@
 
 import { useRef, useState } from 'react'
 import { useDesignStore } from '../store/useDesignStore.ts'
-import { resolveBackendAssetUrl } from '../services/apiClient.ts'
+import { useArtworkAsset } from '../utils/artworkAssetCache.ts'
 import type { SurfaceName } from '../types/api.ts'
 import { SURFACE_LABELS } from '../types/design.ts'
 import {
@@ -163,6 +163,7 @@ export default function DesignEditor() {
 
   const validation = evaluateSurfaceValidation(placement, activeSurface, surfaceConfig)
   const isOutOfBounds = (validation?.outOfBoundsPercentage ?? 0) > 0
+  const artworkAsset = useArtworkAsset(placement?.fileUrl ?? null)
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!placement || placement.isLocked || event.button !== 0) {
@@ -504,12 +505,41 @@ export default function DesignEditor() {
                 transform: `translate(-50%, -50%) rotate(${placement.rotation}deg)`,
               }}
             >
-              <img
-                src={resolveBackendAssetUrl(placement.fileUrl)}
-                alt={`${SURFACE_LABELS[activeSurface]} artwork preview`}
-                draggable={false}
-                className="pointer-events-none h-full w-full object-fill select-none"
-              />
+              {artworkAsset.status === 'ready' && artworkAsset.objectUrl ? (
+                <img
+                  data-testid="editor-artwork-image"
+                  src={artworkAsset.objectUrl}
+                  alt={`${SURFACE_LABELS[activeSurface]} artwork preview`}
+                  draggable={false}
+                  className="pointer-events-none h-full w-full object-fill select-none"
+                />
+              ) : artworkAsset.status === 'error' ? (
+                <div
+                  data-testid="editor-artwork-error"
+                  className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-[var(--danger-bg)] p-2 text-center text-[10px] text-[var(--danger-text)]"
+                >
+                  <span className="font-semibold">Preview unavailable</span>
+                  <button
+                    type="button"
+                    data-testid="artwork-preview-retry"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      artworkAsset.retry()
+                    }}
+                    className="glass-btn cursor-pointer rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : (
+                <div
+                  data-testid="editor-artwork-loading"
+                  className="flex h-full w-full animate-pulse items-center justify-center bg-[var(--glass-inset)] text-[10px] font-medium text-[var(--text-muted)]"
+                >
+                  Loading…
+                </div>
+              )}
 
               {!placement.isLocked && (
                 <>

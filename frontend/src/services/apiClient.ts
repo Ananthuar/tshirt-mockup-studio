@@ -60,15 +60,26 @@ export function getApiBaseUrl(): string {
 /**
  * Resolve a backend-returned relative asset path (e.g. `/api/v1/artworks/{id}/file`)
  * against the configured backend origin without assuming Vite and FastAPI share an origin.
+ * Preserves `http://`, `https://`, `blob:`, and `data:` URLs verbatim.
  */
 export function resolveBackendAssetUrl(fileUrl: string): string {
-  if (/^https?:\/\//i.test(fileUrl)) {
-    return fileUrl
+  const trimmed = fileUrl.trim()
+  if (!trimmed) {
+    return ''
+  }
+  if (/^(https?:|blob:|data:)/i.test(trimmed)) {
+    return trimmed
   }
   const base = getApiBaseUrl()
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
+  if (base.startsWith('/')) {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return `${window.location.origin}${normalizedPath}`
+    }
+    return normalizedPath
+  }
   const originMatch = /^(https?:\/\/[^/]+)/i.exec(base)
   const origin = originMatch ? originMatch[1] : 'http://127.0.0.1:8000'
-  const normalizedPath = fileUrl.startsWith('/') ? fileUrl : `/${fileUrl}`
   return `${origin}${normalizedPath}`
 }
 

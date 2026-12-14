@@ -21,6 +21,10 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { useDesignStore } from '../store/useDesignStore.ts'
 import { resolveBackendAssetUrl } from '../services/apiClient.ts'
+import {
+  getCachedArtworkAsset,
+  loadArtworkAsset,
+} from '../utils/artworkAssetCache.ts'
 import type { GarmentSurfaceConfig, SurfaceName } from '../types/api.ts'
 import type {
   CameraPreset,
@@ -55,7 +59,6 @@ const TURNTABLE_RAD_PER_SEC: Record<TurntableSpeed, number> = {
 }
 
 const TURNTABLE_RESUME_DELAY_MS = 1600
-const MAX_CACHED_ARTWORK_IMAGES = 16
 
 const PAN_LIMIT_X = 0.34
 const PAN_LIMIT_Y_MIN = -0.30
@@ -372,8 +375,6 @@ function TShirtScene({
   const isCameraTransitioningRef = useRef<boolean>(false)
   const isUserInteractingRef = useRef<boolean>(false)
   const turntableResumeAtRef = useRef<number>(0)
-  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map())
-  const inFlightImagesRef = useRef<Map<string, HTMLImageElement>>(new Map())
 
   // Material refs for smooth zero-re-render garment color transitions
   const torsoMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null)
@@ -430,21 +431,17 @@ function TShirtScene({
 
   // Explicit disposal of all manually created Three.js geometries and textures on unmount.
   useEffect(() => {
-    const cache = imageCacheRef.current
-    const inFlight = inFlightImagesRef.current
     return () => {
       geometries.dispose()
       fabricTextures.dispose()
       for (const surface of SURFACE_ORDER) {
         surfaceTextures[surface].texture.dispose()
       }
-      cache.clear()
-      inFlight.clear()
     }
   }, [fabricTextures, geometries, surfaceTextures])
 
-  // Sync each surface independently onto its dedicated CanvasTexture with in-flight
-  // deduplication and bounded LRU cache eviction to prevent duplicate fetches or leaks.
+  // Sync each surface independently onto its dedicated CanvasTexture via the shared
+  // CORS-safe artworkAssetCache so 2D and 3D always render the exact same verified asset.
   const syncSurfaceTexture = useCallback(
     (surface: SurfaceName, placement: SurfacePlacementState | null) => {
       const bundle = surfaceTextures[surface]
@@ -452,63 +449,27 @@ function TShirtScene({
         drawPlacementOntoCanvas(bundle, null, null, surface, surfaceConfig)
         return
       }
-      const resolvedUrl = resolveBackendAssetUrl(placement.fileUrl)
-      const cache = imageCacheRef.current
-      const cached = cache.get(resolvedUrl)
-      if (cached && cached.complete && cached.naturalWidth > 0) {
-        // Refresh LRU recency on hit.
-        cache.delete(resolvedUrl)
-        cache.set(resolvedUrl, cached)
-        drawPlacementOntoCanvas(bundle, placement, cached, surface, surfaceConfig)
-        return
-      }
-      if (inFlightImagesRef.current.has(resolvedUrl)) {
+      const cached = getCachedArtworkAsset(placement.fileUrl)
+      if (cached) {
+        drawPlacementOntoCanvas(bundle, placement, cached.image, surface, surfaceConfig)
         return
       }
 
-      const img = new Image()
-      img.crossOrigin = 'anonymous'
-      inFlightImagesRef.current.set(resolvedUrl, img)
-
-      img.onload = () => {
-        inFlightImagesRef.current.delete(resolvedUrl)
-        cache.delete(resolvedUrl)
-        cache.set(resolvedUrl, img)
-
-        // Evict oldest inactive artwork images beyond bounded cache cap.
-        const currentSurfaces = useDesignStore.getState().surfaces
-        const activeUrls = new Set<string>()
-        for (const s of SURFACE_ORDER) {
-          const p = currentSurfaces[s]
-          if (p) {
-            activeUrls.add(resolveBackendAssetUrl(p.fileUrl))
-          }
-        }
-        if (cache.size > MAX_CACHED_ARTWORK_IMAGES) {
-          for (const key of cache.keys()) {
-            if (cache.size <= MAX_CACHED_ARTWORK_IMAGES) {
-              break
-            }
-            if (!activeUrls.has(key)) {
-              cache.delete(key)
+      const targetResolvedUrl = resolveBackendAssetUrl(placement.fileUrl)
+      void loadArtworkAsset(placement.fileUrl)
+        .then((loaded) => {
+          const currentSurfaces = useDesignStore.getState().surfaces
+          const latestCfg = useDesignStore.getState().garment?.surface_config
+          for (const s of SURFACE_ORDER) {
+            const latest = currentSurfaces[s]
+            if (latest && resolveBackendAssetUrl(latest.fileUrl) === targetResolvedUrl) {
+              drawPlacementOntoCanvas(surfaceTextures[s], latest, loaded.image, s, latestCfg)
             }
           }
-        }
-
-        const latestCfg = useDesignStore.getState().garment?.surface_config
-        for (const s of SURFACE_ORDER) {
-          const latest = currentSurfaces[s]
-          if (latest && resolveBackendAssetUrl(latest.fileUrl) === resolvedUrl) {
-            drawPlacementOntoCanvas(surfaceTextures[s], latest, img, s, latestCfg)
-          }
-        }
-      }
-
-      img.onerror = () => {
-        inFlightImagesRef.current.delete(resolvedUrl)
-      }
-
-      img.src = resolvedUrl
+        })
+        .catch(() => {
+          // 2D editor exposes explicit Retry recovery; avoid throwing unhandled rejections in WebGL sync.
+        })
     },
     [surfaceConfig, surfaceTextures],
   )

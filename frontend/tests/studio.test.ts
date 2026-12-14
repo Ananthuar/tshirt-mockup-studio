@@ -37,7 +37,16 @@ import {
   createProceduralTShirtGeometries,
 } from '../src/utils/tshirtGeometry.ts'
 import { computeAdaptiveCottonPalette } from '../src/utils/fabricMaterials.ts'
-import { serializeSurfacesToApi } from '../src/services/apiClient.ts'
+import {
+  resolveBackendAssetUrl,
+  serializeSurfacesToApi,
+} from '../src/services/apiClient.ts'
+import {
+  clearArtworkAssetCache,
+  getCachedArtworkAsset,
+  loadArtworkAsset,
+  retainArtworkAsset,
+} from '../src/utils/artworkAssetCache.ts'
 import { useDesignStore } from '../src/store/useDesignStore.ts'
 import type {
   ArtworkUploadResponseDto,
@@ -1088,4 +1097,70 @@ test('2D editor quick actions (fit, reset rotation, keyboard nudge) and frontend
   useDesignStore.getState().fitSurfaceArtwork('front')
   assert.equal(useDesignStore.getState().surfaces.front?.x, 0.425)
   assert.equal(useDesignStore.getState().surfaces.front?.rotation, 20)
+})
+
+test('artwork asset URL resolution and shared CORS-safe asset cache handle deduplication, retry, and cleanup', async () => {
+  assert.equal(
+    resolveBackendAssetUrl('/api/v1/artworks/abc/file'),
+    'http://127.0.0.1:8000/api/v1/artworks/abc/file',
+  )
+  assert.equal(
+    resolveBackendAssetUrl('api/v1/artworks/abc/file'),
+    'http://127.0.0.1:8000/api/v1/artworks/abc/file',
+  )
+  assert.equal(resolveBackendAssetUrl('blob:http://127.0.0.1:5173/1234'), 'blob:http://127.0.0.1:5173/1234')
+  assert.equal(resolveBackendAssetUrl('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA')
+  assert.equal(resolveBackendAssetUrl('   '), '')
+
+  clearArtworkAssetCache()
+  const origFetch = globalThis.fetch
+  const origCreateObj = URL.createObjectURL
+  const origRevokeObj = URL.revokeObjectURL
+  let fetchCount = 0
+  let failOnce = true
+  const createdBlobs: string[] = []
+  const revokedBlobs: string[] = []
+
+  globalThis.fetch = (async () => {
+    fetchCount += 1
+    if (failOnce) {
+      failOnce = false
+      return new Response('temporary error', { status: 503 })
+    }
+    return new Response(new Uint8Array([137, 80, 78, 71]), {
+      status: 200,
+      headers: { 'Content-Type': 'image/png' },
+    })
+  }) as typeof fetch
+
+  URL.createObjectURL = () => {
+    const id = `blob:mock-${createdBlobs.length + 1}`
+    createdBlobs.push(id)
+    return id
+  }
+  URL.revokeObjectURL = (url: string) => {
+    revokedBlobs.push(url)
+  }
+
+  try {
+    // Concurrent callers share one single-flight load and recover automatically from transient 503
+    const release = retainArtworkAsset('/api/v1/artworks/test-1/file')
+    const [a, b] = await Promise.all([
+      loadArtworkAsset('/api/v1/artworks/test-1/file'),
+      loadArtworkAsset('/api/v1/artworks/test-1/file'),
+    ])
+    assert.equal(a.objectUrl, 'blob:mock-1')
+    assert.equal(b.objectUrl, 'blob:mock-1')
+    assert.equal(fetchCount, 2, 'Expected 1 failed attempt + 1 automatic retry across deduplicated callers')
+    assert.equal(getCachedArtworkAsset('/api/v1/artworks/test-1/file')?.objectUrl, 'blob:mock-1')
+    release()
+
+    clearArtworkAssetCache()
+    assert.deepEqual(revokedBlobs, ['blob:mock-1'])
+  } finally {
+    globalThis.fetch = origFetch
+    URL.createObjectURL = origCreateObj
+    URL.revokeObjectURL = origRevokeObj
+    clearArtworkAssetCache()
+  }
 })
