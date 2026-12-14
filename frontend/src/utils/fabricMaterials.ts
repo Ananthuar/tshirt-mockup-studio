@@ -305,10 +305,12 @@ export function computeAdaptiveCottonPalette(garmentColorHex: string): AdaptiveC
   const collar = body.clone()
   collar.setHSL(hsl.h, hsl.s, THREE.MathUtils.clamp(hsl.l * 0.95, 0.025, 0.88))
 
-  // Interior neck lining & back-neck shadow: shadowed version of the SAME fabric (never dark navy on a white shirt!)
+  // Interior lining base matches the same cotton jersey closely (~92% lightness) because
+  // thin-shell cavity AO vertex colors provide smooth realistic shadow transitions around
+  // the folded hem, sleeve openings, and back neckline without double-darkening.
   const inner = body.clone()
-  const innerLightness = THREE.MathUtils.clamp(hsl.l * 0.72, 0.022, 0.74)
-  inner.setHSL(hsl.h, hsl.s * 0.85, innerLightness)
+  const innerLightness = THREE.MathUtils.clamp(hsl.l * 0.92, 0.03, 0.86)
+  inner.setHSL(hsl.h, hsl.s * 0.92, innerLightness)
 
   // Woven cotton back-neck seam tape: subtly contrasting soft neutral derived from garment shade
   const neckTape = body.clone()

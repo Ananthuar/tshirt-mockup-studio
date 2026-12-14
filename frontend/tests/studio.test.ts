@@ -410,6 +410,54 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
     assert.ok(new THREE.Color(whitePal.innerLiningHex).getHSL({ h: 0, s: 0, l: 0 }).l > 0.5, 'White shirt interior lining should stay light shadowed cotton')
     assert.ok(new THREE.Color(crimsonPal.bodyHex).r > new THREE.Color(crimsonPal.bodyHex).b)
 
+    // Thin-shell solidification invariants: hollow bottom opening (zero center cap disc) and strictly opposed normals
+    const innerPos = geo.innerLining.getAttribute('position')
+    const innerNorm = geo.innerLining.getAttribute('normal')
+    let midTorsoInnerChecked = 0
+    for (let i = 0; i < innerPos.count; i += 1) {
+      const x = innerPos.getX(i)
+      const y = innerPos.getY(i)
+      const z = innerPos.getZ(i)
+      // Bottom opening must be genuinely hollow (no flat plug disc near center axis)
+      if (y < -0.15) {
+        assert.ok(
+          Math.hypot(x, z) > 0.06,
+          `Bottom hem interior should be hollow, found vertex near center axis at (${x}, ${y}, ${z})`,
+        )
+      }
+      // Mid-torso inner walls must face strictly inward toward central spine
+      if (y > -0.25 && y < 0.05) {
+        const nx = innerNorm.getX(i)
+        const nz = innerNorm.getZ(i)
+        assert.ok(
+          x * nx + z * nz < 0,
+          `Interior torso normal should point inward at (${x}, ${y}, ${z})`,
+        )
+        midTorsoInnerChecked += 1
+      }
+    }
+    assert.ok(midTorsoInnerChecked > 500, 'Expected dense continuous solidified torso interior')
+
+    // Exterior mid-torso normals must point strictly outward
+    const outerPos = geo.torso.getAttribute('position')
+    const outerNorm = geo.torso.getAttribute('normal')
+    let midTorsoOuterChecked = 0
+    for (let i = 0; i < outerPos.count; i += 1) {
+      const x = outerPos.getX(i)
+      const y = outerPos.getY(i)
+      const z = outerPos.getZ(i)
+      if (y > -0.25 && y < 0.05) {
+        const nx = outerNorm.getX(i)
+        const nz = outerNorm.getZ(i)
+        assert.ok(
+          x * nx + z * nz > 0,
+          `Exterior torso normal should point outward at (${x}, ${y}, ${z})`,
+        )
+        midTorsoOuterChecked += 1
+      }
+    }
+    assert.ok(midTorsoOuterChecked > 500)
+
     for (const surface of ['front', 'back', 'left_sleeve', 'right_sleeve'] as const) {
       const uv = geo.printMeshes[surface].getAttribute('uv')
       assert.ok(uv && uv.count > 100)

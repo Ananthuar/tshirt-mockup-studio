@@ -17,10 +17,10 @@ import * as THREE from 'three'
 import type { CameraPreset } from '../types/design.ts'
 import { CAMERA_PRESETS } from './tshirtGeometry.ts'
 
-export const CAMERA_MIN_DISTANCE = 0.65
-export const CAMERA_MAX_DISTANCE = 2.4
-export const CAMERA_MIN_POLAR_ANGLE = Math.PI * 0.14
-export const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.86
+export const CAMERA_MIN_DISTANCE = 0.48
+export const CAMERA_MAX_DISTANCE = 2.5
+export const CAMERA_MIN_POLAR_ANGLE = Math.PI * 0.04
+export const CAMERA_MAX_POLAR_ANGLE = Math.PI * 0.96
 export const CAMERA_TRANSITION_DURATION_SEC = 0.62
 
 export interface CameraOrbitalTransition {

@@ -380,8 +380,8 @@ function TShirtScene({
   const leftSleeveMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null)
   const rightSleeveMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null)
   const collarMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null)
-  const innerMatRef = useRef<THREE.MeshStandardMaterial | null>(null)
-  const sleeveCapsMatRef = useRef<THREE.MeshStandardMaterial | null>(null)
+  const innerMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null)
+  const sleeveCapsMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null)
   const neckTapeMatRef = useRef<THREE.MeshStandardMaterial | null>(null)
   const stitchMatRef = useRef<THREE.MeshStandardMaterial | null>(null)
 
@@ -568,9 +568,21 @@ function TShirtScene({
     }
     if (innerMatRef.current) {
       innerMatRef.current.color.lerp(targetColors.inner, lerpAlpha)
+      innerMatRef.current.sheenColor.lerp(targetColors.sheen, lerpAlpha)
+      innerMatRef.current.sheen = THREE.MathUtils.lerp(
+        innerMatRef.current.sheen,
+        targetColors.sheenStrength * 0.65,
+        lerpAlpha,
+      )
     }
     if (sleeveCapsMatRef.current) {
       sleeveCapsMatRef.current.color.lerp(targetColors.inner, lerpAlpha)
+      sleeveCapsMatRef.current.sheenColor.lerp(targetColors.sheen, lerpAlpha)
+      sleeveCapsMatRef.current.sheen = THREE.MathUtils.lerp(
+        sleeveCapsMatRef.current.sheen,
+        targetColors.sheenStrength * 0.65,
+        lerpAlpha,
+      )
     }
     if (neckTapeMatRef.current) {
       neckTapeMatRef.current.color.lerp(targetColors.neckTape, lerpAlpha)
@@ -678,18 +690,22 @@ function TShirtScene({
           />
         </mesh>
 
-        {/* Curved interior back-neck & sleeve shadow linings (matched to garment fabric shade + AO) */}
+        {/* Continuous solidified hollow torso interior + folded bottom hem rim (strict FrontSide) */}
         <mesh geometry={geometries.innerLining}>
-          <meshStandardMaterial
+          <meshPhysicalMaterial
             ref={innerMatRef}
             color={initialPalette.innerLiningHex}
             vertexColors
             roughness={0.96}
+            roughnessMap={fabricTextures.cottonRoughness}
             metalness={0.0}
             normalMap={fabricTextures.cottonNormal}
             normalScale={printNormalScale}
-            envMapIntensity={envIntensity * 0.35}
-            side={THREE.DoubleSide}
+            sheen={initialPalette.sheenStrength * 0.65}
+            sheenRoughness={0.84}
+            sheenColor={initialPalette.sheenHex}
+            envMapIntensity={envIntensity * 0.65}
+            side={THREE.FrontSide}
           />
         </mesh>
 
@@ -699,20 +715,27 @@ function TShirtScene({
             color={initialPalette.neckTapeHex}
             roughness={0.94}
             metalness={0.0}
-            envMapIntensity={envIntensity * 0.3}
+            envMapIntensity={envIntensity * 0.35}
             side={THREE.DoubleSide}
           />
         </mesh>
 
+        {/* Continuous solidified hollow sleeve interiors + folded cuff rims (strict FrontSide) */}
         <mesh geometry={geometries.sleeveCaps}>
-          <meshStandardMaterial
+          <meshPhysicalMaterial
             ref={sleeveCapsMatRef}
             color={initialPalette.innerLiningHex}
             vertexColors
             roughness={0.96}
+            roughnessMap={fabricTextures.cottonRoughness}
             metalness={0.0}
-            envMapIntensity={envIntensity * 0.3}
-            side={THREE.DoubleSide}
+            normalMap={fabricTextures.cottonNormal}
+            normalScale={printNormalScale}
+            sheen={initialPalette.sheenStrength * 0.65}
+            sheenRoughness={0.84}
+            sheenColor={initialPalette.sheenHex}
+            envMapIntensity={envIntensity * 0.65}
+            side={THREE.FrontSide}
           />
         </mesh>
 
