@@ -100,10 +100,12 @@ function LiveMeasurementOverlay({
   const { bbox, planarGeometry } = measurements
   const isSleeve = measurements.surface.includes('sleeve')
   const scaleUnit = isSleeve ? 0.42 : 1.0
-  const fontSize = (isExpanded ? 2.15 : 2.65) * scaleUnit
-  const strokeW = (isExpanded ? 0.22 : 0.28) * scaleUnit
-  const pillH = fontSize * 1.55
-  const pillPadX = fontSize * 0.65
+  const fontSize = (isExpanded ? 2.05 : 2.35) * scaleUnit
+  const strokeW = (isExpanded ? 0.21 : 0.25) * scaleUnit
+  const pillH = fontSize * 1.52
+  const pillPadX = fontSize * 0.62
+
+  const estimatePillW = (text: string) => text.length * fontSize * 0.60 + pillPadX * 2
 
   const renderDimensionLine = (params: {
     key: string
@@ -114,16 +116,19 @@ function LiveMeasurementOverlay({
     y2: number
     label: string
     negative?: boolean
-    labelOffsetX?: number
-    labelOffsetY?: number
+    pillX?: number
+    pillY?: number
   }) => {
     const color = params.negative ? '#e11d48' : '#0284c7'
-    const midX = (params.x1 + params.x2) * 0.5 + (params.labelOffsetX ?? 0)
-    const midY = (params.y1 + params.y2) * 0.5 + (params.labelOffsetY ?? 0)
-    const estWidth = params.label.length * fontSize * 0.62 + pillPadX * 2
+    const midX = (params.x1 + params.x2) * 0.5
+    const midY = (params.y1 + params.y2) * 0.5
+    const labelX = params.pillX ?? midX
+    const labelY = params.pillY ?? midY
+    const estWidth = estimatePillW(params.label)
     const markerId = params.negative ? `${markerPrefix}-arrow-warn` : `${markerPrefix}-arrow-ok`
     const dist = Math.hypot(params.x2 - params.x1, params.y2 - params.y1)
-    const showArrows = dist > fontSize * 1.4
+    const showArrows = dist > fontSize * 1.5
+    const shifted = Math.hypot(labelX - midX, labelY - midY) > pillH * 0.85
 
     return (
       <g key={params.key} data-testid={params.testId}>
@@ -138,21 +143,33 @@ function LiveMeasurementOverlay({
           markerStart={showArrows ? `url(#${markerId})` : undefined}
           markerEnd={showArrows ? `url(#${markerId})` : undefined}
         />
+        {shifted && (
+          <line
+            x1={midX}
+            y1={midY}
+            x2={labelX}
+            y2={labelY}
+            stroke={color}
+            strokeOpacity="0.65"
+            strokeWidth={strokeW * 0.75}
+            strokeDasharray={`${strokeW * 2} ${strokeW * 1.6}`}
+          />
+        )}
         <rect
-          x={midX - estWidth * 0.5}
-          y={midY - pillH * 0.5}
+          x={labelX - estWidth * 0.5}
+          y={labelY - pillH * 0.5}
           width={estWidth}
           height={pillH}
           rx={pillH * 0.45}
           fill={params.negative ? '#be123c' : '#0f172a'}
-          fillOpacity="0.90"
+          fillOpacity="0.92"
           stroke="#ffffff"
-          strokeOpacity="0.55"
-          strokeWidth={strokeW * 0.65}
+          strokeOpacity="0.58"
+          strokeWidth={strokeW * 0.6}
         />
         <text
-          x={midX}
-          y={midY}
+          x={labelX}
+          y={labelY}
           textAnchor="middle"
           dominantBaseline="central"
           fill="#ffffff"
@@ -173,14 +190,64 @@ function LiveMeasurementOverlay({
 
   const topGuideX = measurements.centerXCm
   const sideGuideY = measurements.centerYCm
-  const extTick = 1.4 * scaleUnit
+  const extTick = 1.35 * scaleUnit
 
-  // Place artwork physical W x H callout cleanly below/above rotated bounds without overlapping center lines
+  // Collision-aware label placement across small, normal, oversized, and rotated artwork:
+  // 1. Top collar/shoulder label: shift cleanly above/beside datum when clearance is tight or negative
+  const topLabel = `${measurements.fromTopReferenceCm.toFixed(1)} cm`
+  const topLabelW = estimatePillW(topLabel)
+  const topTight = measurements.fromTopReferenceCm < pillH * 2.1
+  const topPillX = topTight
+    ? topGuideX + (topGuideX > 0 ? -(topLabelW * 0.5 + 1.8 * scaleUnit) : topLabelW * 0.5 + 1.8 * scaleUnit)
+    : topGuideX
+  const topPillY = topTight
+    ? Math.min(topRefY, bbox.top) - pillH * 0.85
+    : (topRefY + bbox.top) * 0.5
+
+  // 2. Left & right side-edge labels: push outside garment margin whenever clearance is tight or negative
+  const leftLabel = `${measurements.fromLeftEdgeCm.toFixed(1)}`
+  const leftLabelW = estimatePillW(leftLabel)
+  const leftTight = measurements.fromLeftEdgeCm < leftLabelW + 2.0 * scaleUnit
+  const leftPillX = leftTight
+    ? Math.min(leftEdgeX, bbox.left) - leftLabelW * 0.5 - 1.4 * scaleUnit
+    : (leftEdgeX + bbox.left) * 0.5
+
+  const rightLabel = `${measurements.fromRightEdgeCm.toFixed(1)}`
+  const rightLabelW = estimatePillW(rightLabel)
+  const rightTight = measurements.fromRightEdgeCm < rightLabelW + 2.0 * scaleUnit
+  const rightPillX = rightTight
+    ? Math.max(rightEdgeX, bbox.right) + rightLabelW * 0.5 + 1.4 * scaleUnit
+    : (bbox.right + rightEdgeX) * 0.5
+
+  // 3. Artwork physical W × H pill + Bottom hem/cuff pill: guarantee vertical separation so pills never collide
   const sizeBadgeText = measurements.isRotated
-    ? `${measurements.intrinsicWidthCm.toFixed(1)}×${measurements.intrinsicHeightCm.toFixed(1)} cm (box ${bbox.width.toFixed(1)}×${bbox.height.toFixed(1)})`
+    ? isExpanded
+      ? `${measurements.intrinsicWidthCm.toFixed(1)}×${measurements.intrinsicHeightCm.toFixed(1)} cm (box ${bbox.width.toFixed(1)}×${bbox.height.toFixed(1)})`
+      : `${measurements.intrinsicWidthCm.toFixed(1)}×${measurements.intrinsicHeightCm.toFixed(1)} · box ${bbox.width.toFixed(1)}×${bbox.height.toFixed(1)}`
     : `${measurements.intrinsicWidthCm.toFixed(1)} × ${measurements.intrinsicHeightCm.toFixed(1)} cm`
-  const sizeBadgeW = sizeBadgeText.length * fontSize * 0.58 + pillPadX * 2.1
-  const sizeBadgeY = bbox.bottom + pillH * 0.85
+  const sizeBadgeW = sizeBadgeText.length * fontSize * 0.55 + pillPadX * 2.0
+
+  const bottomLabel = `${measurements.fromBottomBoundaryCm.toFixed(1)} cm`
+  const bottomLabelW = estimatePillW(bottomLabel)
+  const bottomRoom = bottomY - bbox.bottom
+  const bottomTight = bottomRoom < pillH * 2.9
+
+  const sizeBadgeY = bottomTight
+    ? Math.max(bottomY, bbox.bottom) + pillH * 1.05
+    : bbox.bottom + pillH * 0.82
+
+  const bottomPillX = bottomTight
+    ? topGuideX + (topGuideX > 0 ? -(bottomLabelW * 0.5 + 1.8 * scaleUnit) : bottomLabelW * 0.5 + 1.8 * scaleUnit)
+    : topGuideX
+  const bottomPillY = bottomTight
+    ? bottomY - pillH * 0.72
+    : Math.max((bbox.bottom + bottomY) * 0.5, sizeBadgeY + pillH * 1.28)
+
+  // Clamp blue size badge X within the SVG viewBox so wide rotated labels never clip off the edges
+  const minBadgeX = planarGeometry.viewBox.minX + sizeBadgeW * 0.5 + 0.8 * scaleUnit
+  const maxBadgeX =
+    planarGeometry.viewBox.minX + planarGeometry.viewBox.width - sizeBadgeW * 0.5 - 0.8 * scaleUnit
+  const sizeBadgeX = Math.max(minBadgeX, Math.min(maxBadgeX, measurements.centerXCm))
 
   return (
     <g data-testid="live-measurements-overlay" className="pointer-events-none select-none">
@@ -271,8 +338,10 @@ function LiveMeasurementOverlay({
         y1: topRefY,
         x2: topGuideX,
         y2: bbox.top,
-        label: `${measurements.fromTopReferenceCm.toFixed(1)} cm`,
+        label: topLabel,
         negative: measurements.fromTopReferenceCm < 0,
+        pillX: topPillX,
+        pillY: topPillY,
       })}
 
       {/* 2. Left Garment Edge -> Artwork Left */}
@@ -283,8 +352,10 @@ function LiveMeasurementOverlay({
         y1: sideGuideY,
         x2: bbox.left,
         y2: sideGuideY,
-        label: `${measurements.fromLeftEdgeCm.toFixed(1)}`,
+        label: leftLabel,
         negative: measurements.fromLeftEdgeCm < 0,
+        pillX: leftPillX,
+        pillY: sideGuideY,
       })}
 
       {/* 3. Artwork Right -> Right Garment Edge */}
@@ -295,8 +366,10 @@ function LiveMeasurementOverlay({
         y1: sideGuideY,
         x2: rightEdgeX,
         y2: sideGuideY,
-        label: `${measurements.fromRightEdgeCm.toFixed(1)}`,
+        label: rightLabel,
         negative: measurements.fromRightEdgeCm < 0,
+        pillX: rightPillX,
+        pillY: sideGuideY,
       })}
 
       {/* 4. Artwork Bottom -> Bottom Hem / Sleeve Cuff */}
@@ -307,15 +380,16 @@ function LiveMeasurementOverlay({
         y1: bbox.bottom,
         x2: topGuideX,
         y2: bottomY,
-        label: `${measurements.fromBottomBoundaryCm.toFixed(1)} cm`,
+        label: bottomLabel,
         negative: measurements.fromBottomBoundaryCm < 0,
-        labelOffsetY: pillH * 0.65,
+        pillX: bottomPillX,
+        pillY: bottomPillY,
       })}
 
       {/* 5. Physical Artwork Dimensions Pill (Intrinsic W × H + Rotated BBox when rotated) */}
       <g data-testid="measure-artwork-size">
         <rect
-          x={measurements.centerXCm - sizeBadgeW * 0.5}
+          x={sizeBadgeX - sizeBadgeW * 0.5}
           y={sizeBadgeY - pillH * 0.5}
           width={sizeBadgeW}
           height={pillH}
@@ -324,15 +398,15 @@ function LiveMeasurementOverlay({
           fillOpacity="0.93"
           stroke="#ffffff"
           strokeOpacity="0.6"
-          strokeWidth={strokeW * 0.65}
+          strokeWidth={strokeW * 0.6}
         />
         <text
-          x={measurements.centerXCm}
+          x={sizeBadgeX}
           y={sizeBadgeY}
           textAnchor="middle"
           dominantBaseline="central"
           fill="#ffffff"
-          fontSize={fontSize * 0.92}
+          fontSize={fontSize * 0.90}
           fontWeight="600"
           fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
         >
@@ -776,16 +850,17 @@ function PrecisionGarmentCanvas({
               : 'border border-transparent'
           }`}
         >
-          {/* Optional printable-zone label tucked cleanly inside top-right corner */}
+          {/* Recommended printable-zone label tucked cleanly in bottom-right corner away from collar leader */}
           {showPrintableArea && (
             <span
-              className={`pointer-events-none absolute -top-4 right-0 rounded px-1 py-0.25 font-mono text-[8.5px] font-medium ${
+              data-testid={isExpanded ? 'print-zone-label-expanded' : 'print-zone-label'}
+              className={`pointer-events-none absolute right-0.5 bottom-0.5 rounded px-1 py-0.25 font-mono text-[8px] font-medium ${
                 darkFabric
-                  ? 'bg-slate-950/70 text-sky-200'
-                  : 'bg-white/80 text-slate-600'
+                  ? 'bg-slate-950/75 text-sky-200'
+                  : 'bg-white/85 text-slate-600'
               }`}
             >
-              Print {printableW.toFixed(0)}×{printableH.toFixed(0)} cm
+              Rec. {printableW.toFixed(0)}×{printableH.toFixed(0)} cm
             </span>
           )}
 

@@ -810,6 +810,68 @@ class TestGarmentsProjectPersistenceAndValidateAPI(unittest.TestCase):
             with Image.open(io.BytesIO(zf.read("surfaces/front_print_150dpi.png"))) as img:
                 self.assertEqual(img.size, (round((36.0 / 2.54) * 150), round((46.0 / 2.54) * 150)))
 
+        # 8. Oversized artwork (44x48cm on Size M 30x40cm box) exports both an extended garment-shaped
+        #    mockup_sheet_png AND a calibrated clipped print_bundle_zip (1772x2362 px at 150 DPI).
+        oversized_surfaces = {
+            "front": {
+                "artwork_id": art_id,
+                "position_x": 0.5,
+                "position_y": 0.45,
+                "width_cm": 44.0,
+                "height_cm": 48.0,
+                "rotation": 15.0,
+                "locked": False,
+            },
+            "back": None,
+            "left_sleeve": None,
+            "right_sleeve": None,
+        }
+        st, _, raw_mockup = _asgi_request(
+            self.app,
+            "POST",
+            f"/api/v1/projects/{proj_id}/export",
+            body=json.dumps(
+                {
+                    "design": {
+                        "garment_id": by_size["M"],
+                        "garment_color": "#F8FAFC",
+                        "surfaces": oversized_surfaces,
+                    },
+                    "export_options": {"format": "mockup_sheet_png", "dpi": 150},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 200)
+        with Image.open(io.BytesIO(raw_mockup)) as mockup_img:
+            self.assertEqual(mockup_img.size, (1600, 1200))
+
+        st, _, raw_zip_m = _asgi_request(
+            self.app,
+            "POST",
+            f"/api/v1/projects/{proj_id}/export",
+            body=json.dumps(
+                {
+                    "design": {
+                        "garment_id": by_size["M"],
+                        "garment_color": "#F8FAFC",
+                        "surfaces": oversized_surfaces,
+                    },
+                    "export_options": {"format": "print_bundle_zip", "dpi": 150},
+                }
+            ).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        self.assertEqual(st, 200)
+        with zipfile.ZipFile(io.BytesIO(raw_zip_m), "r") as zf:
+            manifest_m = json.loads(zf.read("manifest.json").decode("utf-8"))
+            self.assertGreater(
+                manifest_m["surfaces"]["front"]["validation"]["out_of_bounds_percentage"], 0.0
+            )
+            self.assertIn("clip strictly", manifest_m["provisional_calibration_notice"])
+            with Image.open(io.BytesIO(zf.read("surfaces/front_print_150dpi.png"))) as img:
+                self.assertEqual(img.size, (round((30.0 / 2.54) * 150), round((40.0 / 2.54) * 150)))
+
 
 if __name__ == "__main__":
     unittest.main()

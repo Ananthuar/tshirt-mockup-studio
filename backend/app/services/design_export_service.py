@@ -218,6 +218,220 @@ class DesignExportService:
 
         return canvas
 
+    def _extract_garment_dims_cm(self, surface_config: dict[str, Any] | None) -> dict[str, float]:
+        """Extract flat garment reference dimensions (cm) for proportional mockup silhouettes."""
+        ref = (
+            surface_config.get("garment_reference")
+            if isinstance(surface_config, dict) and isinstance(surface_config.get("garment_reference"), dict)
+            else {}
+        )
+        chest = float(ref.get("chest_width_cm") or 51.0)
+        length = float(ref.get("body_length_cm") or 72.0)
+        shoulder = float(ref.get("shoulder_width_cm") or chest * 0.90)
+        sleeve_len = float(ref.get("sleeve_length_cm") or 21.0)
+        sleeve_open = float(ref.get("sleeve_opening_width_cm") or 17.5)
+        collar_w = float(ref.get("collar_width_cm") or 17.8)
+        front_dip = float(ref.get("front_collar_dip_cm") or 8.0)
+        back_dip = float(ref.get("back_collar_dip_cm") or 2.2)
+        armhole_drop = float(ref.get("armhole_drop_cm") or 23.0)
+        return {
+            "chest": chest,
+            "length": length,
+            "shoulder": shoulder,
+            "sleeve_len": sleeve_len,
+            "sleeve_open": sleeve_open,
+            "collar_w": collar_w,
+            "front_dip": front_dip,
+            "back_dip": back_dip,
+            "armhole_drop": armhole_drop,
+        }
+
+    def _render_extended_garment_panel(
+        self,
+        *,
+        surface: SurfaceName,
+        panel_w: int,
+        panel_h: int,
+        fabric_rgb: tuple[int, int, int],
+        guide_color: tuple[int, int, int],
+        surface_config: dict[str, Any] | None,
+        artwork: Artwork | None,
+        placement: SurfacePlacementInput | None,
+        printable_w_cm: float,
+        printable_h_cm: float,
+    ) -> Image.Image:
+        """Render a single garment-shaped visual mockup panel showing extended artwork coverage
+        clipped cleanly to the garment/sleeve surface alongside the recommended print guide."""
+        dims = self._extract_garment_dims_cm(surface_config)
+        is_torso = surface in ("front", "back")
+
+        # Build physical-cm silhouette & surface clip polygons matching frontend garmentCalibration.ts
+        if is_torso:
+            half_chest = dims["chest"] * 0.5
+            half_sh = dims["shoulder"] * 0.5
+            half_col = dims["collar_w"] * 0.5
+            body_len = dims["length"]
+            collar_dip = dims["front_dip"] if surface == "front" else dims["back_dip"]
+            sh_drop = 4.2
+            arm_y = dims["armhole_drop"]
+            sl_dx = dims["sleeve_len"] * 0.64
+            sl_dy = dims["sleeve_len"] * 0.78
+            outer_cx = half_sh + sl_dx
+            outer_cy = sh_drop + sl_dy
+            cuff_len = dims["sleeve_open"] * 0.88
+            inner_cx = outer_cx - cuff_len * 0.72
+            inner_cy = outer_cy + cuff_len * 0.54
+            half_waist = half_chest - 0.7
+            waist_y = arm_y + (body_len - arm_y) * 0.48
+            half_hem = half_chest + 0.2
+
+            silhouette_cm: list[tuple[float, float]] = [
+                (-half_col, 0.0),
+                (-half_col * 0.5, collar_dip * 0.8),
+                (0.0, collar_dip),
+                (half_col * 0.5, collar_dip * 0.8),
+                (half_col, 0.0),
+                (half_sh, sh_drop),
+                (outer_cx, outer_cy),
+                (inner_cx, inner_cy),
+                (half_chest, arm_y),
+                (half_waist, waist_y),
+                (half_hem, body_len),
+                (-half_hem, body_len),
+                (-half_waist, waist_y),
+                (-half_chest, arm_y),
+                (-inner_cx, inner_cy),
+                (-outer_cx, outer_cy),
+                (-half_sh, sh_drop),
+            ]
+            # Clip torso artwork strictly to torso surface (never bleeding onto sleeves)
+            surface_clip_cm: list[tuple[float, float]] = [
+                (-half_col, 0.0),
+                (-half_col * 0.5, collar_dip * 0.8),
+                (0.0, collar_dip),
+                (half_col * 0.5, collar_dip * 0.8),
+                (half_col, 0.0),
+                (half_sh, sh_drop),
+                (half_chest, arm_y),
+                (half_waist, waist_y),
+                (half_hem, body_len),
+                (-half_hem, body_len),
+                (-half_waist, waist_y),
+                (-half_chest, arm_y),
+                (-half_sh, sh_drop),
+            ]
+            cal = extract_surface_calibration(surface_config or {}, surface)
+            ref = cal.get("reference_point") if isinstance(cal, dict) else None
+            offset_y = float(
+                ref.get("origin_offset_y_cm")
+                if isinstance(ref, dict) and ref.get("origin_offset_y_cm") is not None
+                else (7.0 if surface == "front" else 6.0)
+            )
+            print_top_cm = collar_dip + offset_y
+            print_left_cm = -printable_w_cm * 0.5
+            span_w_cm = outer_cx * 2.0 + 6.0
+            span_h_cm = body_len + 6.0
+            origin_y_cm = -3.0
+        else:
+            sl_len = dims["sleeve_len"]
+            half_cuff = dims["sleeve_open"] * 0.5
+            half_cap = half_cuff * 1.18
+            cap_arch = 2.4
+            silhouette_cm = [
+                (-half_cap, cap_arch),
+                (-half_cap * 0.5, 0.4),
+                (0.0, 0.0),
+                (half_cap * 0.5, 0.4),
+                (half_cap, cap_arch),
+                (half_cuff, sl_len),
+                (-half_cuff, sl_len),
+            ]
+            surface_clip_cm = silhouette_cm
+            cal = extract_surface_calibration(surface_config or {}, surface)
+            ref = cal.get("reference_point") if isinstance(cal, dict) else None
+            offset_y = float(
+                ref.get("origin_offset_y_cm")
+                if isinstance(ref, dict) and ref.get("origin_offset_y_cm") is not None
+                else 5.0
+            )
+            print_top_cm = offset_y
+            print_left_cm = -printable_w_cm * 0.5
+            span_w_cm = half_cap * 2.0 + 6.0
+            span_h_cm = sl_len + 5.0
+            origin_y_cm = -2.5
+
+        scale = min((panel_w - 24) / span_w_cm, (panel_h - 20) / span_h_cm)
+        center_px_x = panel_w * 0.5
+        top_px_y = (panel_h - span_h_cm * scale) * 0.5 - origin_y_cm * scale
+
+        def to_px(pt: tuple[float, float]) -> tuple[float, float]:
+            return (center_px_x + pt[0] * scale, top_px_y + pt[1] * scale)
+
+        panel = Image.new("RGBA", (panel_w, panel_h), (15, 23, 42, 255))
+        pdraw = ImageDraw.Draw(panel)
+        sil_pts = [to_px(pt) for pt in silhouette_cm]
+        clip_pts = [to_px(pt) for pt in surface_clip_cm]
+        pdraw.polygon(sil_pts, fill=(*fabric_rgb, 255), outline=(148, 163, 184, 220))
+
+        # Composite extended artwork directly on garment surface clipped strictly to surface polygon
+        if artwork is not None and placement is not None:
+            art_layer = Image.new("RGBA", (panel_w, panel_h), (0, 0, 0, 0))
+            source_path = self._storage.resolve_existing_file(artwork.storage_key)
+            oriented = self._image_processor.open_oriented_image(source_path)
+            try:
+                rgba_src = oriented.convert("RGBA") if oriented.mode != "RGBA" else oriented
+                art_w_px = max(1, round(float(placement.width_cm) * scale))
+                art_h_px = max(1, round(float(placement.height_cm) * scale))
+                resized = rgba_src.resize((art_w_px, art_h_px), Image.Resampling.LANCZOS)
+                try:
+                    rotated = (
+                        resized.rotate(
+                            -float(placement.rotation),
+                            resample=Image.Resampling.BICUBIC,
+                            expand=True,
+                        )
+                        if placement.rotation != 0.0
+                        else resized
+                    )
+                    try:
+                        art_cx_cm = print_left_cm + float(placement.position_x) * printable_w_cm
+                        art_cy_cm = print_top_cm + float(placement.position_y) * printable_h_cm
+                        art_cx_px, art_cy_px = to_px((art_cx_cm, art_cy_cm))
+                        dest_x = round(art_cx_px - rotated.width * 0.5)
+                        dest_y = round(art_cy_px - rotated.height * 0.5)
+                        _alpha_composite_clipped(art_layer, rotated, dest_x, dest_y)
+                    finally:
+                        if rotated is not resized:
+                            rotated.close()
+                finally:
+                    resized.close()
+                    if rgba_src is not oriented:
+                        rgba_src.close()
+            finally:
+                oriented.close()
+
+            clip_mask = Image.new("L", (panel_w, panel_h), 0)
+            ImageDraw.Draw(clip_mask).polygon(clip_pts, fill=255)
+            masked_art = Image.new("RGBA", (panel_w, panel_h), (0, 0, 0, 0))
+            masked_art.paste(art_layer, (0, 0), clip_mask)
+            panel.alpha_composite(masked_art)
+            art_layer.close()
+            clip_mask.close()
+            masked_art.close()
+        else:
+            pdraw.text(
+                (panel_w // 2 - 48, panel_h // 2 - 6),
+                "Blank Surface",
+                fill=(*guide_color, 210),
+            )
+
+        # Draw recommended manufacturing printable box guide over the garment silhouette
+        px0, py0 = to_px((print_left_cm, print_top_cm))
+        px1, py1 = to_px((print_left_cm + printable_w_cm, print_top_cm + printable_h_cm))
+        pdraw.rectangle((px0, py0, px1, py1), outline=(*guide_color, 180), width=2)
+        pdraw.polygon(sil_pts, outline=(148, 163, 184, 220))
+        return panel
+
     def _render_visual_mockup_sheet(
         self,
         *,
@@ -226,12 +440,16 @@ class DesignExportService:
         garment_size: str,
         calibration_status: str,
         garment_color: str,
-        surface_canvases: dict[SurfaceName, Image.Image | None],
+        surface_config: dict[str, Any] | None,
+        placements: dict[SurfaceName, SurfacePlacementInput | None],
+        artworks_by_id: dict[uuid.UUID, Artwork],
+        printable_dims: dict[SurfaceName, tuple[float, float]],
         surface_summaries: dict[SurfaceName, dict[str, Any] | None],
     ) -> bytes:
-        """Render a 4-surface visual 2D mockup & specification overview sheet (PNG).
+        """Render a 4-surface garment-shaped visual 2D mockup & specification overview sheet (PNG).
 
-        Explicitly labeled as a visual prototype preview (distinct from calibrated print files).
+        Reflects extended artwork preview clipped to each garment surface while showing the
+        recommended manufacturing printable boundary as an explicit guide.
         """
         sheet_w, sheet_h = 1600, 1200
         sheet = Image.new("RGB", (sheet_w, sheet_h), (15, 23, 42))
@@ -252,7 +470,7 @@ class DesignExportService:
         )
         draw.text(
             (36, 78),
-            "NOTE: Visual prototype preview only - NOT a calibrated commercial manufacturing print file.",
+            "NOTE: Visual preview reflects extended garment coverage; ZIP print files clip strictly to recommended printable bounds.",
             fill=(251, 191, 36),
         )
         draw.rectangle(
@@ -288,46 +506,34 @@ class DesignExportService:
             )
             draw.text((px + 20, py + 16), header_line, fill=(241, 245, 249))
 
-            # Garment fabric backdrop box preserving printable box aspect ratio
             area_x, area_y, area_w, area_h = px + 24, py + 48, pw - 48, ph - 82
-            draw.rounded_rectangle(
-                (area_x, area_y, area_x + area_w, area_y + area_h),
-                radius=10,
-                fill=fabric_rgb,
-                outline=(100, 116, 139),
-                width=1,
+            pl = placements[surface]
+            art = artworks_by_id[pl.artwork_id] if pl is not None else None
+            pw_cm, ph_cm = printable_dims[surface]
+            garment_panel = self._render_extended_garment_panel(
+                surface=surface,
+                panel_w=area_w,
+                panel_h=area_h,
+                fabric_rgb=fabric_rgb,
+                guide_color=guide_color,
+                surface_config=surface_config,
+                artwork=art,
+                placement=pl,
+                printable_w_cm=pw_cm,
+                printable_h_cm=ph_cm,
             )
-
-            canvas = surface_canvases[surface]
-            if canvas is not None:
-                cw, ch = canvas.size
-                scale = min((area_w - 28) / cw, (area_h - 28) / ch)
-                disp_w = max(1, round(cw * scale))
-                disp_h = max(1, round(ch * scale))
-                ox = area_x + (area_w - disp_w) // 2
-                oy = area_y + (area_h - disp_h) // 2
-
-                # Printable area outline
-                draw.rectangle(
-                    (ox, oy, ox + disp_w, oy + disp_h),
-                    outline=guide_color,
-                    width=2,
-                )
-                thumb = canvas.resize((disp_w, disp_h), Image.Resampling.LANCZOS)
-                try:
-                    sheet.paste(thumb, (ox, oy), thumb)
-                finally:
-                    thumb.close()
-            else:
-                draw.text(
-                    (area_x + area_w // 2 - 55, area_y + area_h // 2 - 6),
-                    "Blank Surface",
-                    fill=guide_color,
-                )
+            try:
+                sheet.paste(garment_panel, (area_x, area_y), garment_panel)
+            finally:
+                garment_panel.close()
 
             if meta is not None:
                 oob = meta["validation"]["out_of_bounds_percentage"]
-                oob_txt = f"Out of bounds: {oob:.2f}%" if oob is not None else "Uncalibrated"
+                oob_txt = (
+                    f"Outside print box: {oob:.2f}% (clipped in ZIP)"
+                    if oob is not None and oob > 0
+                    else (f"Outside print box: {oob:.2f}%" if oob is not None else "Uncalibrated")
+                )
                 draw.text(
                     (px + 20, py + ph - 26),
                     f"Variant: {meta['processing_type']} | Pixels: {meta['width_px']}x{meta['height_px']} | {oob_txt}",
@@ -337,7 +543,7 @@ class DesignExportService:
         # Footer
         draw.text(
             (36, sheet_h - 34),
-            f"T-Shirt Mockup Studio | Provisional Size {garment_size} Calibration | Original artworks preserved immutably.",
+            f"T-Shirt Mockup Studio | Provisional Size {garment_size} Calibration | Visual Mockup != Calibrated Production ZIP.",
             fill=(148, 163, 184),
         )
 
@@ -451,19 +657,21 @@ class DesignExportService:
         surface_summaries: dict[SurfaceName, dict[str, Any] | None] = {
             surface: None for surface in SURFACE_ORDER
         }
+        printable_dims: dict[SurfaceName, tuple[float, float]] = {}
         exported_surface_files: dict[str, str | None] = {}
 
         try:
             for surface in SURFACE_ORDER:
+                printable_w, printable_h, surface_is_calibrated = _extract_surface_printable_cm(
+                    garment.surface_config, surface
+                )
+                printable_dims[surface] = (printable_w, printable_h)
                 pl = placements[surface]
                 if pl is None:
                     exported_surface_files[surface] = None
                     continue
 
                 artwork = artworks_by_id[pl.artwork_id]
-                printable_w, printable_h, surface_is_calibrated = _extract_surface_printable_cm(
-                    garment.surface_config, surface
-                )
                 val_result = evaluate_surface_placement(
                     surface=surface,
                     artwork_id=artwork.id,
@@ -534,7 +742,10 @@ class DesignExportService:
                 garment_size=garment.size,
                 calibration_status=calibration_status,
                 garment_color=garment_color,
-                surface_canvases=surface_canvases,
+                surface_config=garment.surface_config,
+                placements=placements,
+                artworks_by_id=artworks_by_id,
+                printable_dims=printable_dims,
                 surface_summaries=surface_summaries,
             )
 
@@ -569,7 +780,9 @@ class DesignExportService:
                     else (
                         "Surface printable-area dimensions and reference offsets use provisional "
                         f"size {garment.size} prototype calibration and are NOT verified for commercial garment "
-                        "manufacturing without physical template verification."
+                        "manufacturing without physical template verification. Production ZIP surface PNGs clip "
+                        "strictly to calibrated manufacturing printable bounds, whereas visual mockup previews "
+                        "may display extended artwork beyond the recommended print box."
                     )
                 )
 

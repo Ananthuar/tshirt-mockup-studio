@@ -452,9 +452,9 @@ export function buildSurfacePlanarGeometryCm(
       return { leftX: -halfW, rightX: halfW }
     }
 
-    const padX = 7.5
-    const padTop = 5.5
-    const padBottom = 8.0
+    const padX = 11.0
+    const padTop = 7.5
+    const padBottom = 10.5
     const minX = -(outerCuffX + padX)
     const width = (outerCuffX + padX) * 2
     const minY = -padTop
@@ -515,9 +515,9 @@ export function buildSurfacePlanarGeometryCm(
     return { leftX: -halfW, rightX: halfW }
   }
 
-  const padX = 8.0
-  const padTop = 5.5
-  const padBottom = 6.5
+  const padX = 9.5
+  const padTop = 6.5
+  const padBottom = 7.5
   const minX = -(halfCap + padX)
   const width = (halfCap + padX) * 2
   const minY = -padTop

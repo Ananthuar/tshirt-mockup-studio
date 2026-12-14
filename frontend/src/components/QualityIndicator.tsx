@@ -180,9 +180,11 @@ export default function QualityIndicator() {
               data-testid="out-of-bounds-warning"
               className="rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-2 text-[11px] leading-snug text-[var(--warn-text)]"
             >
-              <strong>Boundary Warning:</strong>{' '}
-              {validation.outOfBoundsPercentage!.toFixed(2)}% extends outside the printable
-              area and will clip on print.
+              <strong>Manufacturing Print Boundary:</strong>{' '}
+              {validation.outOfBoundsPercentage!.toFixed(2)}% extends outside the recommended
+              manufacturing print box. Visual preview shows extended garment coverage, but
+              production ZIP exports clip at the print boundary and coverage is not guaranteed
+              for manufacturing.
             </div>
           )}
 

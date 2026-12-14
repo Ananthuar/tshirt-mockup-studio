@@ -13,7 +13,7 @@ import { exportCurrentDesign } from '../services/projectWorkflow.ts'
 import { useDesignStore } from '../store/useDesignStore.ts'
 import type { ExportDpi, ExportFormat } from '../types/api.ts'
 import { SURFACE_LABELS, SURFACE_ORDER } from '../types/design.ts'
-import { evaluateSurfaceValidation } from '../utils/printValidation.ts'
+import { evaluateSurfaceValidation, getSurfaceCalibration } from '../utils/printValidation.ts'
 import { CloseIcon, DownloadIcon } from './Icons.tsx'
 
 interface ExportModalProps {
@@ -48,6 +48,17 @@ export default function ExportModal({ onClose }: ExportModalProps) {
     mediaType: string
   } | null>(null)
   const calibrationStatus = garment?.surface_config.calibration_status ?? 'uncalibrated'
+  const frontCal = getSurfaceCalibration(garment?.surface_config, 'front')
+  const sleeveCal = getSurfaceCalibration(garment?.surface_config, 'left_sleeve')
+  const torsoW = frontCal?.printable_width_cm ?? 30
+  const torsoH = frontCal?.printable_height_cm ?? 40
+  const sleeveW = sleeveCal?.printable_width_cm ?? 10
+  const sleeveH = sleeveCal?.printable_height_cm ?? 10
+  const pxFor = (cm: number, targetDpi: ExportDpi) => Math.round((cm / 2.54) * targetDpi)
+  const torso150 = `${pxFor(torsoW, 150)}×${pxFor(torsoH, 150)}`
+  const torso300 = `${pxFor(torsoW, 300)}×${pxFor(torsoH, 300)}`
+  const sleeve150 = `${pxFor(sleeveW, 150)}×${pxFor(sleeveH, 150)}`
+  const sleeve300 = `${pxFor(sleeveW, 300)}×${pxFor(sleeveH, 300)}`
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -169,9 +180,12 @@ export default function ExportModal({ onClose }: ExportModalProps) {
               </span>
             </div>
             <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              Transparent RGBA PNG per configured surface sized to provisional Size{' '}
-              {garment?.size ?? 'M'} printable boundaries with rotation, embedded DPI metadata,{' '}
-              <span className="font-mono">manifest.json</span>, and visual spec sheet.
+              Transparent RGBA PNG per configured surface clipped strictly to Size{' '}
+              {garment?.size ?? 'M'} calibrated manufacturing print bounds ({Number(torsoW.toFixed(1))}×
+              {Number(torsoH.toFixed(1))} cm torso · {Number(sleeveW.toFixed(1))}×
+              {Number(sleeveH.toFixed(1))} cm sleeves)
+              with rotation, DPI metadata, <span className="font-mono">manifest.json</span>, and
+              visual spec sheet.
             </p>
           </button>
 
@@ -195,8 +209,9 @@ export default function ExportModal({ onClose }: ExportModalProps) {
               </span>
             </div>
             <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-              Single 4-panel 2D garment visual review sheet over your selected garment colour
-              with dimensions and DPI readouts. Not a calibrated production print file.
+              Single 4-panel garment-shaped 2D visual review sheet showing extended artwork
+              coverage clipped to garment surfaces alongside the recommended print guide. Differs
+              from clipped manufacturing ZIP files.
             </p>
           </button>
         </div>
@@ -208,9 +223,9 @@ export default function ExportModal({ onClose }: ExportModalProps) {
               <p className="text-xs font-medium text-[var(--text-primary)]">
                 Surface PNG Output Resolution
               </p>
-              <p className="text-[11px] text-[var(--text-secondary)]">
-                150 DPI is lightweight (~1772×2362 px torso); 300 DPI yields higher-density
-                print canvases (~3543×4724 px torso).
+              <p data-testid="export-dpi-dimensions-hint" className="text-[11px] text-[var(--text-secondary)]">
+                Size {garment?.size ?? 'M'} calibrated canvases: 150 DPI ({torso150} px torso ·{' '}
+                {sleeve150} px sleeve); 300 DPI ({torso300} px torso · {sleeve300} px sleeve).
               </p>
             </div>
             <div className="glass-inset inline-flex shrink-0 rounded-xl p-0.5">
