@@ -475,8 +475,11 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
     assert.ok(midTorsoOuterChecked > 500)
 
     for (const surface of ['front', 'back', 'left_sleeve', 'right_sleeve'] as const) {
-      const uv = geo.printMeshes[surface].getAttribute('uv')
+      const printMesh = geo.printMeshes[surface]
+      const uv = printMesh.getAttribute('uv')
+      const pos = printMesh.getAttribute('position')
       assert.ok(uv && uv.count > 100)
+      assert.ok(pos && pos.count === uv.count)
       let minU = Infinity
       let maxU = -Infinity
       let minV = Infinity
@@ -487,10 +490,25 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
         minV = Math.min(minV, uv.getY(i))
         maxV = Math.max(maxV, uv.getY(i))
       }
-      assert.equal(minU, 0)
-      assert.equal(maxU, 1)
-      assert.equal(minV, 0)
-      assert.equal(maxV, 1)
+      // Extended full-surface UVs include a transparent safety border inside (0, 1) to prevent ClampToEdge streaking
+      assert.ok(minU > 0 && minU < 0.25, `${surface} minU=${minU}`)
+      assert.ok(maxU > 0.75 && maxU < 1, `${surface} maxU=${maxU}`)
+      assert.ok(minV > 0 && minV < 0.15, `${surface} minV=${minV}`)
+      assert.ok(maxV > 0.85 && maxV < 1, `${surface} maxV=${maxV}`)
+
+      // Verify front/back extended print overlays span well beyond the 30x40cm manufacturing box
+      // without bleeding onto the opposite torso side
+      printMesh.computeBoundingBox()
+      const pb = printMesh.boundingBox!
+      if (surface === 'front') {
+        assert.ok(pb.max.x - pb.min.x > 0.44, 'Front overlay must extend across full torso width (>30cm)')
+        assert.ok(pb.max.y - pb.min.y > 0.60, 'Front overlay must extend from collar/shoulders to bottom hem (>40cm)')
+        assert.ok(pb.min.z > -0.04, 'Front overlay must not wrap onto the back torso')
+      } else if (surface === 'back') {
+        assert.ok(pb.max.x - pb.min.x > 0.44, 'Back overlay must extend across full torso width (>30cm)')
+        assert.ok(pb.max.y - pb.min.y > 0.60, 'Back overlay must extend from back neckline to bottom hem (>40cm)')
+        assert.ok(pb.max.z < 0.04, 'Back overlay must not wrap onto the front torso')
+      }
     }
   } finally {
     geo.dispose()

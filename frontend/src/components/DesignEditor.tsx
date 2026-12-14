@@ -627,6 +627,38 @@ function PrecisionGarmentCanvas({
                 floodOpacity={darkFabric ? '0.28' : '0.14'}
               />
             </filter>
+            {/* Exact garment surface clip path: allows artwork beyond the rectangular print box
+                while clipping cleanly at collar, armhole seams, side seams, and bottom hem/cuff. */}
+            <clipPath id={`${markerPrefix}-surface-clip`}>
+              <path d={planar.surfaceClipPath} />
+            </clipPath>
+            <pattern
+              id={`${markerPrefix}-checker`}
+              width={activeSurface.includes('sleeve') ? 1.2 : 2.2}
+              height={activeSurface.includes('sleeve') ? 1.2 : 2.2}
+              patternUnits="userSpaceOnUse"
+            >
+              <rect
+                width={activeSurface.includes('sleeve') ? 1.2 : 2.2}
+                height={activeSurface.includes('sleeve') ? 1.2 : 2.2}
+                fill="#ffffff"
+                fillOpacity="0.16"
+              />
+              <rect
+                width={activeSurface.includes('sleeve') ? 0.6 : 1.1}
+                height={activeSurface.includes('sleeve') ? 0.6 : 1.1}
+                fill="#64748b"
+                fillOpacity="0.20"
+              />
+              <rect
+                x={activeSurface.includes('sleeve') ? 0.6 : 1.1}
+                y={activeSurface.includes('sleeve') ? 0.6 : 1.1}
+                width={activeSurface.includes('sleeve') ? 0.6 : 1.1}
+                height={activeSurface.includes('sleeve') ? 0.6 : 1.1}
+                fill="#64748b"
+                fillOpacity="0.20"
+              />
+            </pattern>
           </defs>
 
           {/* Main garment body silhouette rendered in exact selected garment colour */}
@@ -644,6 +676,52 @@ function PrecisionGarmentCanvas({
             fill={`url(#${markerPrefix}-fabric-shade)`}
             pointerEvents="none"
           />
+
+          {/* Garment-clipped artwork rendered directly in physical cm space (matches 3D extended mapping 1:1) */}
+          {placement && artworkAsset.status === 'ready' && artworkAsset.objectUrl && (
+            <g
+              data-testid={
+                isExpanded
+                  ? 'editor-garment-clipped-artwork-expanded'
+                  : 'editor-garment-clipped-artwork'
+              }
+              clipPath={`url(#${markerPrefix}-surface-clip)`}
+              pointerEvents="none"
+            >
+              {(() => {
+                const cx = printableRect.left + placement.x * printableW
+                const cy = printableRect.top + placement.y * printableH
+                const left = cx - placement.widthCm * 0.5
+                const top = cy - placement.heightCm * 0.5
+                const rotAttr = `rotate(${placement.rotation} ${cx} ${cy})`
+                return (
+                  <g transform={rotAttr}>
+                    {placement.hasTransparency && (
+                      <rect
+                        x={left}
+                        y={top}
+                        width={placement.widthCm}
+                        height={placement.heightCm}
+                        fill={`url(#${markerPrefix}-checker)`}
+                      />
+                    )}
+                    <image
+                      data-testid={
+                        isExpanded ? 'editor-artwork-image-expanded' : 'editor-artwork-image'
+                      }
+                      href={artworkAsset.objectUrl}
+                      x={left}
+                      y={top}
+                      width={placement.widthCm}
+                      height={placement.heightCm}
+                      preserveAspectRatio="none"
+                    />
+                  </g>
+                )
+              })()}
+            </g>
+          )}
+
           {/* Ribbed crew-neck collar or sleeve shoulder cap */}
           <path
             d={planar.collarOrCapPath}
@@ -766,20 +844,9 @@ function PrecisionGarmentCanvas({
                 transform: `translate(-50%, -50%) rotate(${placement.rotation}deg)`,
               }}
             >
-              {/* Subtle transparency indicator backdrop inside selected bounds only when transparent */}
-              {placement.hasTransparency && (
-                <div className="checkerboard-surface pointer-events-none absolute inset-0 opacity-20" />
-              )}
-
-              {artworkAsset.status === 'ready' && artworkAsset.objectUrl ? (
-                <img
-                  data-testid={isExpanded ? 'editor-artwork-image-expanded' : 'editor-artwork-image'}
-                  src={artworkAsset.objectUrl}
-                  alt={`${SURFACE_LABELS[activeSurface]} artwork preview`}
-                  draggable={false}
-                  className="pointer-events-none relative z-[1] h-full w-full object-fill select-none"
-                />
-              ) : artworkAsset.status === 'error' ? (
+              {/* Artwork image is rendered inside the garment-clipped SVG layer above so oversized
+                  artwork clips accurately to the garment shape while handles remain freely accessible. */}
+              {artworkAsset.status === 'error' ? (
                 <div
                   data-testid="editor-artwork-error"
                   className="relative z-[1] flex h-full w-full flex-col items-center justify-center gap-1 bg-[var(--danger-bg)] p-1.5 text-center text-[9.5px] text-[var(--danger-text)]"
@@ -798,14 +865,14 @@ function PrecisionGarmentCanvas({
                     Retry
                   </button>
                 </div>
-              ) : (
+              ) : artworkAsset.status !== 'ready' ? (
                 <div
                   data-testid="editor-artwork-loading"
                   className="relative z-[1] flex h-full w-full animate-pulse items-center justify-center bg-[var(--glass-inset)] text-[9.5px] font-medium text-[var(--text-muted)]"
                 >
                   Loading…
                 </div>
-              )}
+              ) : null}
 
               {!placement.isLocked && (
                 <>

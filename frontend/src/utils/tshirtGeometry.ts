@@ -42,6 +42,10 @@ export interface Garment3DSizeParams {
   sleeveOpeningWidthCm: number
   /** Crew-neck collar inner width across neck sides, in cm. */
   collarWidthCm: number
+  /** Front crew-neck collar dip below HPS, in cm (optional, defaults to 8.0cm scaled). */
+  frontCollarDipCm?: number
+  /** Back crew-neck collar dip below HPS, in cm (optional, defaults to 2.2cm scaled). */
+  backCollarDipCm?: number
   /** Calibrated front printable box dimensions and top offset below front collar, in cm. */
   frontPrint: { widthCm: number; heightCm: number; offsetBelowCollarCm: number }
   /** Calibrated back printable box dimensions and top offset below back collar, in cm. */
@@ -61,6 +65,8 @@ export const DEFAULT_SIZE_M_3D_PARAMS: Garment3DSizeParams = {
   sleeveLengthCm: 21.0,
   sleeveOpeningWidthCm: 17.5,
   collarWidthCm: 17.8,
+  frontCollarDipCm: 8.0,
+  backCollarDipCm: 2.2,
   frontPrint: { widthCm: 30.0, heightCm: 40.0, offsetBelowCollarCm: 7.0 },
   backPrint: { widthCm: 30.0, heightCm: 40.0, offsetBelowCollarCm: 6.0 },
   sleevePrint: { widthCm: 10.0, heightCm: 10.0, offsetBelowShoulderCm: 5.0 },
@@ -98,6 +104,7 @@ interface QuadMesh {
   vertices: THREE.Vector3[]
   faces: Array<[number, number, number, number]>
   regions: FaceRegion[]
+  surfaces: SurfaceName[]
 }
 
 interface DerivedScaleFactors {
@@ -179,7 +186,7 @@ function signedPow(v: number, exp: number): number {
  * loops (bottom hem, sleeve cuffs, neckline) using the cubic B-spline boundary rule.
  */
 function subdivideCatmullClark(mesh: QuadMesh): QuadMesh {
-  const { vertices, faces, regions } = mesh
+  const { vertices, faces, regions, surfaces } = mesh
   const numVerts = vertices.length
   const numFaces = faces.length
 
@@ -296,6 +303,7 @@ function subdivideCatmullClark(mesh: QuadMesh): QuadMesh {
 
   const nextFaces: Array<[number, number, number, number]> = []
   const nextRegions: FaceRegion[] = []
+  const nextSurfaces: SurfaceName[] = []
 
   for (let fi = 0; fi < numFaces; fi += 1) {
     const [v0, v1, v2, v3] = faces[fi]
@@ -305,15 +313,17 @@ function subdivideCatmullClark(mesh: QuadMesh): QuadMesh {
     const e23 = edgeMap.get(edgeKey(v2, v3))!.edgePointIndex
     const e30 = edgeMap.get(edgeKey(v3, v0))!.edgePointIndex
     const reg = regions[fi]
+    const surf = surfaces[fi]
 
     nextFaces.push([v0, e01, fp, e30])
     nextFaces.push([e01, v1, e12, fp])
     nextFaces.push([fp, e12, v2, e23])
     nextFaces.push([e30, fp, e23, v3])
     nextRegions.push(reg, reg, reg, reg)
+    nextSurfaces.push(surf, surf, surf, surf)
   }
 
-  return { vertices: nextVerts, faces: nextFaces, regions: nextRegions }
+  return { vertices: nextVerts, faces: nextFaces, regions: nextRegions, surfaces: nextSurfaces }
 }
 
 /**
@@ -365,6 +375,7 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
   const vertices: THREE.Vector3[] = []
   const faces: Array<[number, number, number, number]> = []
   const regions: FaceRegion[] = []
+  const surfaces: SurfaceName[] = []
 
   const colAngles: number[] = []
   for (let ic = 0; ic < cols; ic += 1) {
@@ -565,6 +576,8 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
       const d = torsoRows[r + 1][ic]
       faces.push([a, d, c, b])
       regions.push('torso')
+      // Columns 0..7 span angle [0, PI] (+Z front torso); columns 8..15 span [PI, 2*PI] (-Z back torso)
+      surfaces.push(ic < 8 ? 'front' : 'back')
     }
   }
 
@@ -746,6 +759,7 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
           faces.push([a, d, c, b])
         }
         regions.push(region)
+        surfaces.push(region)
       }
     }
   }
@@ -754,7 +768,7 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
   extrudeSleeve(-1)
 
   return {
-    cage: { vertices, faces, regions },
+    cage: { vertices, faces, regions, surfaces },
     sleeveAxisRef,
   }
 }
@@ -1679,314 +1693,76 @@ function buildWeldedCollarAndNeckTape(
   return { collar, neckTape }
 }
 
-interface TriRecord {
-  a: THREE.Vector3
-  b: THREE.Vector3
-  c: THREE.Vector3
-  na: THREE.Vector3
-  nb: THREE.Vector3
-  nc: THREE.Vector3
-  aoA: number
-  aoB: number
-  aoC: number
-  minY: number
-  maxY: number
-  minZ: number
-  maxZ: number
-  region: FaceRegion
-}
-
-interface RayHit {
-  point: THREE.Vector3
-  normal: THREE.Vector3
-  ao: number
-}
-
-function createSurfaceProjector(
+/**
+ * Build a full-surface, garment-shaped cloth-conforming print overlay directly from the actual
+ * subdivided exterior Front or Back torso mesh.
+ *
+ * - Extends artwork freely beyond the recommended rectangular manufacturing print box across
+ *   the entire selected torso panel (collar, shoulders, chest/back, side seams, bottom hem).
+ * - Clips seamlessly along exact manifold garment seams (never wraps onto back, inside fabric,
+ *   ribbed collar, or unrelated sleeve surfaces).
+ * - Maps UVs in exact physical centimetres matching the 2D Precision Editor and `GarmentViewer`
+ *   extended CanvasTexture frame (with 2cm transparent safety border to prevent edge clamping).
+ */
+function buildExtendedTorsoPrintMesh(
+  face: 'front' | 'back',
   mesh: QuadMesh,
-  normals: THREE.Vector3[],
-  aoValues: Float32Array,
-) {
-  const byRegion: Record<FaceRegion, TriRecord[]> = {
-    torso: [],
-    left_sleeve: [],
-    right_sleeve: [],
-  }
+  outerNormals: THREE.Vector3[],
+  outerAO: Float32Array,
+  params: Garment3DSizeParams,
+  f: DerivedScaleFactors,
+): THREE.BufferGeometry {
+  const positions: number[] = []
+  const normals: number[] = []
+  const uvs: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
 
-  const pushTri = (i0: number, i1: number, i2: number, region: FaceRegion) => {
-    const a = mesh.vertices[i0]
-    const b = mesh.vertices[i1]
-    const c = mesh.vertices[i2]
-    byRegion[region].push({
-      a,
-      b,
-      c,
-      na: normals[i0],
-      nb: normals[i1],
-      nc: normals[i2],
-      aoA: aoValues[i0],
-      aoB: aoValues[i1],
-      aoC: aoValues[i2],
-      minY: Math.min(a.y, b.y, c.y),
-      maxY: Math.max(a.y, b.y, c.y),
-      minZ: Math.min(a.z, b.z, c.z),
-      maxZ: Math.max(a.z, b.z, c.z),
-      region,
-    })
-  }
+  const halfCanvasW = params.chestWidthCm * 0.56 + 2.0
+  const canvasMinX = -halfCanvasW
+  const canvasW = halfCanvasW * 2
+  const canvasMinY = -2.0
+  const canvasH = params.bodyLengthCm + 4.0
+
+  const collarDipCm =
+    face === 'front'
+      ? (params.frontCollarDipCm ?? 8.0 * f.lenScale)
+      : (params.backCollarDipCm ?? 2.2 * f.lenScale)
+  const collarRefY = face === 'front' ? f.frontCollarDipY : f.backCollarTopY
+  const ySpanM = Math.max(0.1, collarRefY - f.hemY)
+  const ySpanCm = Math.max(10, params.bodyLengthCm - collarDipCm)
+  const halfChestCm = params.chestWidthCm * 0.5
+  const surfaceOffset = 0.00085
 
   for (let fi = 0; fi < mesh.faces.length; fi += 1) {
-    const [v0, v1, v2, v3] = mesh.faces[fi]
-    const reg = mesh.regions[fi]
-    pushTri(v0, v1, v2, reg)
-    pushTri(v0, v2, v3, reg)
-  }
-
-  const e1 = new THREE.Vector3()
-  const e2 = new THREE.Vector3()
-  const h = new THREE.Vector3()
-  const s = new THREE.Vector3()
-  const q = new THREE.Vector3()
-
-  const raycast = (
-    origin: THREE.Vector3,
-    dir: THREE.Vector3,
-    region: FaceRegion,
-    zSignFilter?: 1 | -1,
-  ): RayHit | null => {
-    const tris = byRegion[region]
-    let bestT = Infinity
-    let bestHit: RayHit | null = null
-
-    for (let i = 0; i < tris.length; i += 1) {
-      const tri = tris[i]
-      if (zSignFilter === 1 && tri.maxZ < 0) {
-        continue
-      }
-      if (zSignFilter === -1 && tri.minZ > 0) {
-        continue
-      }
-      if (
-        Math.abs(dir.y) < 0.05 &&
-        (origin.y < tri.minY - 0.005 || origin.y > tri.maxY + 0.005)
-      ) {
-        continue
-      }
-
-      e1.subVectors(tri.b, tri.a)
-      e2.subVectors(tri.c, tri.a)
-      h.crossVectors(dir, e2)
-      const det = e1.dot(h)
-      if (Math.abs(det) < 1e-8) {
-        continue
-      }
-      const invDet = 1 / det
-      s.subVectors(origin, tri.a)
-      const u = invDet * s.dot(h)
-      if (u < -1e-4 || u > 1 + 1e-4) {
-        continue
-      }
-      q.crossVectors(s, e1)
-      const v = invDet * dir.dot(q)
-      if (v < -1e-4 || u + v > 1 + 1e-4) {
-        continue
-      }
-      const t = invDet * e2.dot(q)
-      if (t > 1e-4 && t < bestT) {
-        bestT = t
-        const w = 1 - u - v
-        const point = origin.clone().addScaledVector(dir, t)
-        const normal = new THREE.Vector3()
-          .addScaledVector(tri.na, w)
-          .addScaledVector(tri.nb, u)
-          .addScaledVector(tri.nc, v)
-          .normalize()
-        const ao = tri.aoA * w + tri.aoB * u + tri.aoC * v
-        bestHit = { point, normal, ao }
-      }
+    if (mesh.surfaces[fi] !== face) {
+      continue
     }
+    const quad = mesh.faces[fi]
+    const baseIdx = positions.length / 3
 
-    return bestHit
-  }
+    for (let k = 0; k < 4; k += 1) {
+      const vi = quad[k]
+      const v = mesh.vertices[vi]
+      const nm = outerNormals[vi]
+      const ao = outerAO[vi]
 
-  return { raycast }
-}
+      const pt = v.clone().addScaledVector(nm, surfaceOffset)
+      // Viewer-left -> viewer-right physical cm: Front looks from +Z (+X right), Back looks from -Z (-X right)
+      const xCm = (face === 'front' ? 1 : -1) * (v.x / f.chestRx) * halfChestCm
+      const yCm = collarDipCm + ((collarRefY - v.y) / ySpanM) * ySpanCm
 
-function buildTorsoPrintMesh(
-  face: 'front' | 'back',
-  params: Garment3DSizeParams,
-  f: DerivedScaleFactors,
-  projector: ReturnType<typeof createSurfaceProjector>,
-): THREE.BufferGeometry {
-  const segU = 34
-  const segV = 42
-  const positions: number[] = []
-  const normals: number[] = []
-  const uvs: number[] = []
-  const colors: number[] = []
-  const indices: number[] = []
-
-  const spec = face === 'front' ? params.frontPrint : params.backPrint
-  // Convert physical cm printable rectangle directly to metres below the exact collar reference
-  const halfWidthM = (spec.widthCm / 100) * 0.5
-  const heightM = spec.heightCm / 100
-  const collarRefY = face === 'front' ? f.frontCollarDipY : f.backCollarTopY
-  const yMax = collarRefY - spec.offsetBelowCollarCm / 100
-  const yMin = yMax - heightM
-
-  const zSign: 1 | -1 = face === 'front' ? 1 : -1
-  const surfaceOffset = 0.0010
-
-  for (let iv = 0; iv <= segV; iv += 1) {
-    const v = iv / segV
-    const y = THREE.MathUtils.lerp(yMin, yMax, v)
-    for (let iu = 0; iu <= segU; iu += 1) {
-      const u = iu / segU
-      const xTarget =
-        face === 'front'
-          ? THREE.MathUtils.lerp(-halfWidthM, halfWidthM, u)
-          : THREE.MathUtils.lerp(halfWidthM, -halfWidthM, u)
-
-      const origin = new THREE.Vector3(xTarget * 1.15, y, zSign * 0.55)
-      const target = new THREE.Vector3(xTarget * 0.82, y, 0)
-      const dir = target.sub(origin).normalize()
-
-      const hit = projector.raycast(origin, dir, 'torso', zSign)
-      let pt: THREE.Vector3
-      let nm: THREE.Vector3
-      let ao: number
-      if (hit) {
-        pt = hit.point.addScaledVector(hit.normal, surfaceOffset)
-        nm = hit.normal
-        ao = hit.ao
-      } else {
-        pt = new THREE.Vector3(xTarget, y, zSign * 0.115 * f.depthScale)
-        nm = new THREE.Vector3(0, 0, zSign)
-        ao = 1.0
-      }
+      const u = THREE.MathUtils.clamp((xCm - canvasMinX) / canvasW, 0.002, 0.998)
+      const uvV = THREE.MathUtils.clamp(1 - (yCm - canvasMinY) / canvasH, 0.002, 0.998)
 
       positions.push(pt.x, pt.y, pt.z)
       normals.push(nm.x, nm.y, nm.z)
-      uvs.push(u, v)
+      uvs.push(u, uvV)
       colors.push(ao, ao, ao)
     }
-  }
 
-  const stride = segU + 1
-  for (let iv = 0; iv < segV; iv += 1) {
-    for (let iu = 0; iu < segU; iu += 1) {
-      const a = iv * stride + iu
-      const b = a + 1
-      const c = (iv + 1) * stride + iu
-      const d = c + 1
-      indices.push(a, b, c)
-      indices.push(b, d, c)
-    }
-  }
-
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geo.setIndex(indices)
-  return geo
-}
-
-function buildSleevePrintMesh(
-  side: 1 | -1,
-  params: Garment3DSizeParams,
-  f: DerivedScaleFactors,
-  sleeveAxisRef: { topCenter: THREE.Vector3; bottomCenter: THREE.Vector3 },
-  projector: ReturnType<typeof createSurfaceProjector>,
-): THREE.BufferGeometry {
-  const segU = 22
-  const segV = 22
-  const positions: number[] = []
-  const normals: number[] = []
-  const uvs: number[] = []
-  const colors: number[] = []
-  const indices: number[] = []
-
-  const region: FaceRegion = side === 1 ? 'left_sleeve' : 'right_sleeve'
-  const surfaceOffset = 0.0011
-
-  const axisDir = sleeveAxisRef.bottomCenter
-    .clone()
-    .sub(sleeveAxisRef.topCenter)
-    .normalize()
-  const midCenter = sleeveAxisRef.topCenter
-    .clone()
-    .add(sleeveAxisRef.bottomCenter)
-    .multiplyScalar(0.5)
-  const printHeightM = params.sleevePrint.heightCm / 100
-  const topCenter = midCenter.clone().addScaledVector(axisDir, -printHeightM * 0.5)
-  const bottomCenter = midCenter.clone().addScaledVector(axisDir, printHeightM * 0.5)
-
-  const worldFront = new THREE.Vector3(0, 0, 1)
-  const outerUp = new THREE.Vector3().crossVectors(worldFront, axisDir).normalize()
-  if (outerUp.y < 0) {
-    outerUp.negate()
-  }
-  const frontVec = new THREE.Vector3().crossVectors(axisDir, outerUp).normalize()
-  if (frontVec.z < 0) {
-    frontVec.negate()
-  }
-
-  // Arc half-angle matching calibrated sleeve printable width (cm) across local sleeve radius
-  const localRadius = 0.077 * f.sleeveRadScale
-  const halfTheta = THREE.MathUtils.clamp((params.sleevePrint.widthCm / 100) / (2 * localRadius), 0.35, 0.85)
-
-  for (let iv = 0; iv <= segV; iv += 1) {
-    const v = iv / segV
-    const axisPt = new THREE.Vector3().lerpVectors(bottomCenter, topCenter, v)
-    for (let iu = 0; iu <= segU; iu += 1) {
-      const u = iu / segU
-      const theta =
-        side === 1
-          ? THREE.MathUtils.lerp(halfTheta, -halfTheta, u)
-          : THREE.MathUtils.lerp(-halfTheta, halfTheta, u)
-
-      const radialDir = new THREE.Vector3()
-        .addScaledVector(outerUp, Math.cos(theta))
-        .addScaledVector(frontVec, Math.sin(theta))
-        .normalize()
-
-      const origin = axisPt.clone().addScaledVector(radialDir, 0.28)
-      const dir = radialDir.clone().negate()
-
-      const hit =
-        projector.raycast(origin, dir, region) ?? projector.raycast(origin, dir, 'torso')
-      let pt: THREE.Vector3
-      let nm: THREE.Vector3
-      let ao: number
-      if (hit) {
-        pt = hit.point.addScaledVector(hit.normal, surfaceOffset)
-        nm = hit.normal
-        ao = hit.ao
-      } else {
-        pt = axisPt.clone().addScaledVector(radialDir, localRadius)
-        nm = radialDir
-        ao = 1.0
-      }
-
-      positions.push(pt.x, pt.y, pt.z)
-      normals.push(nm.x, nm.y, nm.z)
-      uvs.push(u, v)
-      colors.push(ao, ao, ao)
-    }
-  }
-
-  const stride = segU + 1
-  for (let iv = 0; iv < segV; iv += 1) {
-    for (let iu = 0; iu < segU; iu += 1) {
-      const a = iv * stride + iu
-      const b = a + 1
-      const c = (iv + 1) * stride + iu
-      const d = c + 1
-      indices.push(a, b, c)
-      indices.push(b, d, c)
-    }
+    indices.push(baseIdx, baseIdx + 1, baseIdx + 2)
+    indices.push(baseIdx, baseIdx + 2, baseIdx + 3)
   }
 
   const geo = new THREE.BufferGeometry()
@@ -1999,8 +1775,129 @@ function buildSleevePrintMesh(
 }
 
 /**
- * Construct all thin-shell solidified procedural T-shirt geometries and four calibrated
- * surface-conforming UV print meshes for the requested size parameters (defaults to Size M).
+ * Build a full-surface, garment-shaped cloth-conforming sleeve print overlay directly from the
+ * subdivided exterior sleeve mesh (covering shoulder cap through cuff across the visible outer
+ * sleeve arc while excluding deep tucked underarm faces to avoid UV seam wrap artifacts).
+ */
+function buildExtendedSleevePrintMesh(
+  side: 1 | -1,
+  mesh: QuadMesh,
+  outerNormals: THREE.Vector3[],
+  outerAO: Float32Array,
+  params: Garment3DSizeParams,
+  f: DerivedScaleFactors,
+  sleeveAxisRef: { topCenter: THREE.Vector3; bottomCenter: THREE.Vector3; cuffCenter: THREE.Vector3 },
+): THREE.BufferGeometry {
+  const positions: number[] = []
+  const normals: number[] = []
+  const uvs: number[] = []
+  const colors: number[] = []
+  const indices: number[] = []
+
+  const targetSurface: SurfaceName = side === 1 ? 'left_sleeve' : 'right_sleeve'
+  const surfaceOffset = 0.00095
+
+  // Derive consistent local sleeve orthonormal frame (axisDir along sleeve, outerUp outward/up, frontVec +Z)
+  const axisDir = sleeveAxisRef.cuffCenter
+    .clone()
+    .sub(sleeveAxisRef.topCenter)
+    .normalize()
+  const worldFront = new THREE.Vector3(0, 0, 1)
+  const outerUp = new THREE.Vector3().crossVectors(worldFront, axisDir).normalize()
+  if (outerUp.y < 0) {
+    outerUp.negate()
+  }
+  const frontVec = new THREE.Vector3().crossVectors(axisDir, outerUp).normalize()
+  if (frontVec.z < 0) {
+    frontVec.negate()
+  }
+
+  // Measure actual sleeve vertex span along axisDir (from shoulder seam -> exact sleeve cuff)
+  let minAlong = Infinity
+  let maxAlong = -Infinity
+  for (let fi = 0; fi < mesh.faces.length; fi += 1) {
+    if (mesh.surfaces[fi] !== targetSurface) {
+      continue
+    }
+    for (const vi of mesh.faces[fi]) {
+      const along = mesh.vertices[vi].clone().sub(sleeveAxisRef.topCenter).dot(axisDir)
+      if (along < minAlong) minAlong = along
+      if (along > maxAlong) maxAlong = along
+    }
+  }
+  const sleeveSpanM = Math.max(0.06, maxAlong - minAlong)
+
+  const halfCanvasW = params.sleeveOpeningWidthCm * 0.72 + 2.0
+  const canvasMinX = -halfCanvasW
+  const canvasW = halfCanvasW * 2
+  const canvasMinY = -2.0
+  const canvasH = params.sleeveLengthCm + 4.0
+  // Approximate outer sleeve radius in cm for distortion-free cylindrical arc mapping
+  const sleeveRadiusCm = (params.sleeveOpeningWidthCm / Math.PI) * 1.12 * (0.95 + 0.05 * f.sleeveRadScale)
+
+  for (let fi = 0; fi < mesh.faces.length; fi += 1) {
+    if (mesh.surfaces[fi] !== targetSurface) {
+      continue
+    }
+    const quad = mesh.faces[fi]
+
+    // Exclude deep inner-underarm faces (normal facing inward toward ribs) to prevent UV wrap seams
+    const faceNormal = new THREE.Vector3()
+      .add(outerNormals[quad[0]])
+      .add(outerNormals[quad[1]])
+      .add(outerNormals[quad[2]])
+      .add(outerNormals[quad[3]])
+      .normalize()
+    if (faceNormal.dot(outerUp) < -0.30) {
+      continue
+    }
+
+    const baseIdx = positions.length / 3
+    for (let k = 0; k < 4; k += 1) {
+      const vi = quad[k]
+      const v = mesh.vertices[vi]
+      const nm = outerNormals[vi]
+      const ao = outerAO[vi]
+
+      const rel = v.clone().sub(sleeveAxisRef.topCenter)
+      const along = rel.dot(axisDir)
+      const axisClosest = sleeveAxisRef.topCenter.clone().addScaledVector(axisDir, along)
+      const radial = v.clone().sub(axisClosest)
+
+      const upComp = radial.dot(outerUp)
+      const frontComp = radial.dot(frontVec)
+      // Angle around outer sleeve crest (0 at outer crest, + toward front +Z, - toward back -Z)
+      const theta = Math.atan2(frontComp, Math.max(0.002, upComp))
+      // Left sleeve viewed from +X has +Z on viewer-left (-xCm); Right sleeve from -X has +Z on viewer-right (+xCm)
+      const xCm = (side === 1 ? -1 : 1) * theta * sleeveRadiusCm
+      const yCm = ((along - minAlong) / sleeveSpanM) * params.sleeveLengthCm
+
+      const pt = v.clone().addScaledVector(nm, surfaceOffset)
+      const u = THREE.MathUtils.clamp((xCm - canvasMinX) / canvasW, 0.002, 0.998)
+      const uvV = THREE.MathUtils.clamp(1 - (yCm - canvasMinY) / canvasH, 0.002, 0.998)
+
+      positions.push(pt.x, pt.y, pt.z)
+      normals.push(nm.x, nm.y, nm.z)
+      uvs.push(u, uvV)
+      colors.push(ao, ao, ao)
+    }
+
+    indices.push(baseIdx, baseIdx + 1, baseIdx + 2)
+    indices.push(baseIdx, baseIdx + 2, baseIdx + 3)
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geo.setIndex(indices)
+  return geo
+}
+
+/**
+ * Construct all thin-shell solidified procedural T-shirt geometries and four full-surface
+ * garment-shaped UV print meshes for the requested size parameters (defaults to Size M).
  */
 export function createProceduralTShirtGeometries(
   sizeParams: Garment3DSizeParams = DEFAULT_SIZE_M_3D_PARAMS,
@@ -2030,13 +1927,28 @@ export function createProceduralTShirtGeometries(
     sleeveAxisRef,
   )
 
-  // Project all four calibrated print meshes directly onto the sculpted exterior surface
-  const projector = createSurfaceProjector(subdivided, outerNormals, outerAO)
+  // Full-surface garment-shaped cloth-conforming print overlays clipped strictly to each surface
   const printMeshes: Record<SurfaceName, THREE.BufferGeometry> = {
-    front: buildTorsoPrintMesh('front', sizeParams, f, projector),
-    back: buildTorsoPrintMesh('back', sizeParams, f, projector),
-    left_sleeve: buildSleevePrintMesh(1, sizeParams, f, sleeveAxisRef[1], projector),
-    right_sleeve: buildSleevePrintMesh(-1, sizeParams, f, sleeveAxisRef[-1], projector),
+    front: buildExtendedTorsoPrintMesh('front', subdivided, outerNormals, outerAO, sizeParams, f),
+    back: buildExtendedTorsoPrintMesh('back', subdivided, outerNormals, outerAO, sizeParams, f),
+    left_sleeve: buildExtendedSleevePrintMesh(
+      1,
+      subdivided,
+      outerNormals,
+      outerAO,
+      sizeParams,
+      f,
+      sleeveAxisRef[1],
+    ),
+    right_sleeve: buildExtendedSleevePrintMesh(
+      -1,
+      subdivided,
+      outerNormals,
+      outerAO,
+      sizeParams,
+      f,
+      sleeveAxisRef[-1],
+    ),
   }
 
   return {

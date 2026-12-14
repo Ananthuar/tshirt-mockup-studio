@@ -25,7 +25,7 @@ import {
   getCachedArtworkAsset,
   loadArtworkAsset,
 } from '../utils/artworkAssetCache.ts'
-import type { GarmentSurfaceConfig, SurfaceName } from '../types/api.ts'
+import type { GarmentRecord, SurfaceName } from '../types/api.ts'
 import type {
   CameraPreset,
   LightingMode,
@@ -33,7 +33,6 @@ import type {
   TurntableSpeed,
 } from '../types/design.ts'
 import { SURFACE_LABELS, SURFACE_ORDER } from '../types/design.ts'
-import { getSurfaceCalibration } from '../utils/printValidation.ts'
 import {
   CAMERA_MAX_DISTANCE,
   CAMERA_MAX_POLAR_ANGLE,
@@ -49,7 +48,12 @@ import {
   createFabricTextureSet,
   createStudioEnvironmentTexture,
 } from '../utils/fabricMaterials.ts'
-import { extractGarment3DSizeParams } from '../utils/garmentCalibration.ts'
+import {
+  buildSurfacePlanarGeometryCm,
+  extractGarment3DSizeParams,
+  getSurfaceVisualCanvasBoundsCm,
+  resolveGarmentPhysicalProfile,
+} from '../utils/garmentCalibration.ts'
 import { createProceduralTShirtGeometries } from '../utils/tshirtGeometry.ts'
 
 const TURNTABLE_RAD_PER_SEC: Record<TurntableSpeed, number> = {
@@ -67,10 +71,10 @@ const PAN_LIMIT_Y_MAX = 0.30
 const PAN_LIMIT_Z = 0.22
 
 const SURFACE_CANVAS_SIZE: Record<SurfaceName, readonly [number, number]> = {
-  front: [1024, 1365],
-  back: [1024, 1365],
-  left_sleeve: [768, 768],
-  right_sleeve: [768, 768],
+  front: [1280, 1600],
+  back: [1280, 1600],
+  left_sleeve: [896, 896],
+  right_sleeve: [896, 896],
 }
 
 const CAMERA_PRESET_LABELS: Record<CameraPreset, string> = {
@@ -91,7 +95,7 @@ function drawPlacementOntoCanvas(
   placement: SurfacePlacementState | null,
   image: HTMLImageElement | null,
   surface: SurfaceName,
-  surfaceConfig: GarmentSurfaceConfig | null | undefined,
+  garment: GarmentRecord | null,
 ): void {
   const { canvas, texture } = bundle
   const ctx = canvas.getContext('2d')
@@ -105,14 +109,20 @@ function drawPlacementOntoCanvas(
     return
   }
 
-  const cal = getSurfaceCalibration(surfaceConfig, surface)
-  const printableW = cal ? cal.printable_width_cm : surface.includes('sleeve') ? 10 : 30
-  const printableH = cal ? cal.printable_height_cm : surface.includes('sleeve') ? 10 : 40
+  // Map artwork directly into the full-garment extended physical cm frame matching
+  // `tshirtGeometry.ts` and `DesignEditor.tsx`, allowing visual preview beyond the
+  // recommended rectangular manufacturing print box while clipping at exact garment seams.
+  const profile = resolveGarmentPhysicalProfile(garment)
+  const planar = buildSurfacePlanarGeometryCm(surface, profile.dims, garment?.surface_config)
+  const visualBounds = getSurfaceVisualCanvasBoundsCm(surface, profile.dims)
 
-  const centerX = placement.x * canvas.width
-  const centerY = placement.y * canvas.height
-  const drawW = (placement.widthCm / printableW) * canvas.width
-  const drawH = (placement.heightCm / printableH) * canvas.height
+  const artCenterXCm = planar.printableRect.left + placement.x * planar.printableRect.width
+  const artCenterYCm = planar.printableRect.top + placement.y * planar.printableRect.height
+
+  const centerX = ((artCenterXCm - visualBounds.minXCm) / visualBounds.widthCm) * canvas.width
+  const centerY = ((artCenterYCm - visualBounds.minYCm) / visualBounds.heightCm) * canvas.height
+  const drawW = (placement.widthCm / visualBounds.widthCm) * canvas.width
+  const drawH = (placement.heightCm / visualBounds.heightCm) * canvas.height
 
   ctx.save()
   ctx.imageSmoothingEnabled = true
@@ -121,6 +131,12 @@ function drawPlacementOntoCanvas(
   ctx.rotate((placement.rotation * Math.PI) / 180)
   ctx.drawImage(image, -drawW / 2, -drawH / 2, drawW, drawH)
   ctx.restore()
+
+  // Keep a 2px transparent outer frame so ClampToEdge UV sampling never streaks oversized graphics
+  ctx.clearRect(0, 0, canvas.width, 2)
+  ctx.clearRect(0, canvas.height - 2, canvas.width, 2)
+  ctx.clearRect(0, 0, 2, canvas.height)
+  ctx.clearRect(canvas.width - 2, 0, 2, canvas.height)
 
   texture.needsUpdate = true
 }
@@ -363,7 +379,6 @@ function TShirtScene({
 }) {
   const garment = useDesignStore((s) => s.garment)
   const garmentColor = useDesignStore((s) => s.garmentColor)
-  const surfaceConfig = garment?.surface_config
   const front = useDesignStore((s) => s.surfaces.front)
   const back = useDesignStore((s) => s.surfaces.back)
   const leftSleeve = useDesignStore((s) => s.surfaces.left_sleeve)
@@ -457,24 +472,25 @@ function TShirtScene({
     (surface: SurfaceName, placement: SurfacePlacementState | null) => {
       const bundle = surfaceTextures[surface]
       if (!placement) {
-        drawPlacementOntoCanvas(bundle, null, null, surface, surfaceConfig)
+        drawPlacementOntoCanvas(bundle, null, null, surface, garment)
         return
       }
       const cached = getCachedArtworkAsset(placement.fileUrl)
       if (cached) {
-        drawPlacementOntoCanvas(bundle, placement, cached.image, surface, surfaceConfig)
+        drawPlacementOntoCanvas(bundle, placement, cached.image, surface, garment)
         return
       }
 
       const targetResolvedUrl = resolveBackendAssetUrl(placement.fileUrl)
       void loadArtworkAsset(placement.fileUrl)
         .then((loaded) => {
-          const currentSurfaces = useDesignStore.getState().surfaces
-          const latestCfg = useDesignStore.getState().garment?.surface_config
+          const latestState = useDesignStore.getState()
+          const currentSurfaces = latestState.surfaces
+          const latestGarment = latestState.garment
           for (const s of SURFACE_ORDER) {
             const latest = currentSurfaces[s]
             if (latest && resolveBackendAssetUrl(latest.fileUrl) === targetResolvedUrl) {
-              drawPlacementOntoCanvas(surfaceTextures[s], latest, loaded.image, s, latestCfg)
+              drawPlacementOntoCanvas(surfaceTextures[s], latest, loaded.image, s, latestGarment)
             }
           }
         })
@@ -482,7 +498,7 @@ function TShirtScene({
           // 2D editor exposes explicit Retry recovery; avoid throwing unhandled rejections in WebGL sync.
         })
     },
-    [surfaceConfig, surfaceTextures],
+    [garment, surfaceTextures],
   )
 
   useEffect(() => {

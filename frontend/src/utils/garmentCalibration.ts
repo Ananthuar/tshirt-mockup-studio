@@ -233,6 +233,8 @@ export function extractGarment3DSizeParams(
     sleeveLengthCm: dims.sleeveLengthCm,
     sleeveOpeningWidthCm: dims.sleeveOpeningWidthCm,
     collarWidthCm: dims.collarWidthCm,
+    frontCollarDipCm: dims.frontCollarDipCm,
+    backCollarDipCm: dims.backCollarDipCm,
     frontPrint: {
       widthCm: dims.frontPrintable.widthCm,
       heightCm: dims.frontPrintable.heightCm,
@@ -251,6 +253,48 @@ export function extractGarment3DSizeParams(
   }
 }
 
+export interface SurfaceVisualCanvasBoundsCm {
+  /** Minimum physical X coordinate (cm, centered at 0) covered by the extended visual texture. */
+  minXCm: number
+  /** Minimum physical Y coordinate (cm, top = 0 at HPS/shoulder seam) covered by the extended visual texture. */
+  minYCm: number
+  /** Total physical width (cm) spanned by the extended visual texture (u in [0, 1]). */
+  widthCm: number
+  /** Total physical height (cm) spanned by the extended visual texture (v in [0, 1]). */
+  heightCm: number
+}
+
+/**
+ * Physical cm bounds for the full-garment extended visual artwork texture used by 3D
+ * `GarmentViewer` and `tshirtGeometry` UV mapping. Includes a small 2cm transparent safety
+ * margin around the full torso/sleeve extents so oversized artwork never triggers ClampToEdge
+ * border streaking while still mapping physical cm 1:1 with the 2D Precision Editor.
+ */
+export function getSurfaceVisualCanvasBoundsCm(
+  surface: SurfaceName,
+  dims: Pick<
+    GarmentSizeDimensionsCm,
+    'chestWidthCm' | 'bodyLengthCm' | 'sleeveLengthCm' | 'sleeveOpeningWidthCm'
+  >,
+): SurfaceVisualCanvasBoundsCm {
+  if (surface === 'front' || surface === 'back') {
+    const halfW = dims.chestWidthCm * 0.56 + 2.0
+    return {
+      minXCm: -halfW,
+      minYCm: -2.0,
+      widthCm: halfW * 2,
+      heightCm: dims.bodyLengthCm + 4.0,
+    }
+  }
+  const halfSleeveW = dims.sleeveOpeningWidthCm * 0.72 + 2.0
+  return {
+    minXCm: -halfSleeveW,
+    minYCm: -2.0,
+    widthCm: halfSleeveW * 2,
+    heightCm: dims.sleeveLengthCm + 4.0,
+  }
+}
+
 export interface SurfacePlanarGeometryCm {
   surface: SurfaceName
   /** SVG viewBox in exact physical cm: [minX, minY, width, height]. */
@@ -265,6 +309,8 @@ export interface SurfacePlanarGeometryCm {
   bottomBoundaryLabel: string
   /** Full garment silhouette SVG path (exact physical cm). */
   silhouettePath: string
+  /** Exact surface clip path (torso panel without sleeves for front/back; full sleeve for sleeves). */
+  surfaceClipPath: string
   /** Collar rib / shoulder-cap detail SVG path. */
   collarOrCapPath: string
   /** Subtle seam & coverstitch SVG paths (shoulder/armscye/hem/cuff). */
@@ -329,6 +375,20 @@ export function buildSurfacePlanarGeometryCm(
       `L ${(-innerCuffX).toFixed(2)} ${innerCuffY.toFixed(2)}`,
       `L ${(-outerCuffX).toFixed(2)} ${outerCuffY.toFixed(2)}`,
       `L ${(-halfShoulder).toFixed(2)} ${shoulderDrop.toFixed(2)}`,
+      'Z',
+    ].join(' ')
+
+    // Exact front/back torso surface clip path bounded by neckline, shoulder seams, set-in armhole
+    // seams, side seams, and bottom hem (prevents torso artwork from visually bleeding onto sleeves).
+    const surfaceClipPath = [
+      `M ${(-halfCollar).toFixed(2)} 0`,
+      `Q 0 ${(collarDip * 1.48).toFixed(2)} ${halfCollar.toFixed(2)} 0`,
+      `L ${halfShoulder.toFixed(2)} ${shoulderDrop.toFixed(2)}`,
+      `Q ${(halfChest - 1.8).toFixed(2)} ${((shoulderDrop + armholeY) * 0.54).toFixed(2)} ${halfChest.toFixed(2)} ${armholeY.toFixed(2)}`,
+      `Q ${halfWaist.toFixed(2)} ${waistY.toFixed(2)} ${halfHem.toFixed(2)} ${bodyLen.toFixed(2)}`,
+      `Q 0 ${(bodyLen + 0.9).toFixed(2)} ${(-halfHem).toFixed(2)} ${bodyLen.toFixed(2)}`,
+      `Q ${(-halfWaist).toFixed(2)} ${waistY.toFixed(2)} ${(-halfChest).toFixed(2)} ${armholeY.toFixed(2)}`,
+      `Q ${(-halfChest + 1.8).toFixed(2)} ${((shoulderDrop + armholeY) * 0.54).toFixed(2)} ${(-halfShoulder).toFixed(2)} ${shoulderDrop.toFixed(2)}`,
       'Z',
     ].join(' ')
 
@@ -409,6 +469,7 @@ export function buildSurfacePlanarGeometryCm(
       bottomBoundaryY: bodyLen,
       bottomBoundaryLabel: 'Bottom Hem',
       silhouettePath,
+      surfaceClipPath,
       collarOrCapPath,
       detailPaths,
       getSideEdgesAtY,
@@ -471,6 +532,7 @@ export function buildSurfacePlanarGeometryCm(
     bottomBoundaryY: sleeveLen,
     bottomBoundaryLabel: 'Sleeve Cuff',
     silhouettePath,
+    surfaceClipPath: silhouettePath,
     collarOrCapPath,
     detailPaths,
     getSideEdgesAtY,
