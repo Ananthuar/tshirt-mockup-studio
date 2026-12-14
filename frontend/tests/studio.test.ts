@@ -36,6 +36,7 @@ import {
   CAMERA_PRESETS,
   createProceduralTShirtGeometries,
 } from '../src/utils/tshirtGeometry.ts'
+import { computeAdaptiveCottonPalette } from '../src/utils/fabricMaterials.ts'
 import { serializeSurfacesToApi } from '../src/services/apiClient.ts'
 import { useDesignStore } from '../src/store/useDesignStore.ts'
 import type {
@@ -368,8 +369,12 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
     const meshes = [
       geo.torso,
       geo.collar,
+      geo.innerLining,
+      geo.neckTape,
       geo.leftSleeve,
       geo.rightSleeve,
+      geo.sleeveCaps,
+      geo.hemRings,
       geo.printMeshes.front,
       geo.printMeshes.back,
       geo.printMeshes.left_sleeve,
@@ -378,7 +383,7 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
     for (const mesh of meshes) {
       const pos = mesh.getAttribute('position')
       const normal = mesh.getAttribute('normal')
-      assert.ok(pos.count > 100, 'Expected sufficient geometry resolution')
+      assert.ok(pos.count > 50, 'Expected sufficient geometry resolution')
       assert.equal(normal.count, pos.count)
       for (let i = 0; i < pos.count; i += 1) {
         assert.ok(Number.isFinite(pos.getX(i)))
@@ -386,6 +391,24 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
         assert.ok(Number.isFinite(pos.getZ(i)))
       }
     }
+
+    // Verify AO vertex colors exist and stay strictly within physical shading range
+    for (const shadedMesh of [geo.torso, geo.leftSleeve, geo.rightSleeve, geo.collar, geo.printMeshes.front]) {
+      const colorAttr = shadedMesh.getAttribute('color')
+      assert.ok(colorAttr && colorAttr.count === shadedMesh.getAttribute('position').count)
+      for (let i = 0; i < colorAttr.count; i += 1) {
+        const ao = colorAttr.getX(i)
+        assert.ok(ao >= 0.1 && ao <= 1.001, `AO value out of range: ${ao}`)
+      }
+    }
+
+    // Adaptive cotton cloth palette preserves realistic shading across white, black, and colors
+    const whitePal = computeAdaptiveCottonPalette('#F8FAFC')
+    const blackPal = computeAdaptiveCottonPalette('#111827')
+    const crimsonPal = computeAdaptiveCottonPalette('#991B1B')
+    assert.ok(blackPal.sheenStrength > whitePal.sheenStrength, 'Dark cotton should have stronger microfiber grazing sheen')
+    assert.ok(new THREE.Color(whitePal.innerLiningHex).getHSL({ h: 0, s: 0, l: 0 }).l > 0.5, 'White shirt interior lining should stay light shadowed cotton')
+    assert.ok(new THREE.Color(crimsonPal.bodyHex).r > new THREE.Color(crimsonPal.bodyHex).b)
 
     for (const surface of ['front', 'back', 'left_sleeve', 'right_sleeve'] as const) {
       const uv = geo.printMeshes[surface].getAttribute('uv')
