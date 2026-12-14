@@ -823,7 +823,15 @@ class TestGarmentsProjectPersistenceAndValidateAPI(unittest.TestCase):
                 "locked": False,
             },
             "back": None,
-            "left_sleeve": None,
+            "left_sleeve": {
+                "artwork_id": art_id,
+                "position_x": 0.9,
+                "position_y": 0.5,
+                "width_cm": 36.0,
+                "height_cm": 20.0,
+                "rotation": 12.0,
+                "locked": False,
+            },
             "right_sleeve": None,
         }
         st, _, raw_mockup = _asgi_request(
@@ -868,9 +876,14 @@ class TestGarmentsProjectPersistenceAndValidateAPI(unittest.TestCase):
             self.assertGreater(
                 manifest_m["surfaces"]["front"]["validation"]["out_of_bounds_percentage"], 0.0
             )
+            self.assertGreater(
+                manifest_m["surfaces"]["left_sleeve"]["validation"]["out_of_bounds_percentage"], 0.0
+            )
             self.assertIn("clip strictly", manifest_m["provisional_calibration_notice"])
             with Image.open(io.BytesIO(zf.read("surfaces/front_print_150dpi.png"))) as img:
                 self.assertEqual(img.size, (round((30.0 / 2.54) * 150), round((40.0 / 2.54) * 150)))
+            with Image.open(io.BytesIO(zf.read("surfaces/left_sleeve_print_150dpi.png"))) as img:
+                self.assertEqual(img.size, (round((10.0 / 2.54) * 150), round((10.0 / 2.54) * 150)))
 
 
 if __name__ == "__main__":

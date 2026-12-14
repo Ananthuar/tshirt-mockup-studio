@@ -73,8 +73,8 @@ const PAN_LIMIT_Z = 0.22
 const SURFACE_CANVAS_SIZE: Record<SurfaceName, readonly [number, number]> = {
   front: [1280, 1600],
   back: [1280, 1600],
-  left_sleeve: [896, 896],
-  right_sleeve: [896, 896],
+  left_sleeve: [1280, 896],
+  right_sleeve: [1280, 896],
 }
 
 const CAMERA_PRESET_LABELS: Record<CameraPreset, string> = {
@@ -119,24 +119,68 @@ function drawPlacementOntoCanvas(
   const artCenterXCm = planar.printableRect.left + placement.x * planar.printableRect.width
   const artCenterYCm = planar.printableRect.top + placement.y * planar.printableRect.height
 
-  const centerX = ((artCenterXCm - visualBounds.minXCm) / visualBounds.widthCm) * canvas.width
+  const isSleeve = surface === 'left_sleeve' || surface === 'right_sleeve'
   const centerY = ((artCenterYCm - visualBounds.minYCm) / visualBounds.heightCm) * canvas.height
   const drawW = (placement.widthCm / visualBounds.widthCm) * canvas.width
   const drawH = (placement.heightCm / visualBounds.heightCm) * canvas.height
+  const rotRad = (placement.rotation * Math.PI) / 180
 
-  ctx.save()
-  ctx.imageSmoothingEnabled = true
-  ctx.imageSmoothingQuality = 'high'
-  ctx.translate(centerX, centerY)
-  ctx.rotate((placement.rotation * Math.PI) / 180)
-  ctx.drawImage(image, -drawW / 2, -drawH / 2, drawW, drawH)
-  ctx.restore()
+  if (isSleeve) {
+    // Seamless 360-degree periodic wrapping across the underarm seam (u = 0 <-> u = 1):
+    // Clip horizontally to a single circumference window centered at `artCenterXCm` so
+    // oversized artwork (>= full circumference) meets cleanly without self-overlapping,
+    // while smaller artwork stays strictly single-copy with zero unintended duplication.
+    const wrapCircCm = visualBounds.widthCm
+    const halfCircCm = wrapCircCm * 0.5
+    // Wrap artCenterXCm modulo circumference into [-halfCircCm, +halfCircCm)
+    const wrappedCenterXCm =
+      ((((artCenterXCm + halfCircCm) % wrapCircCm) + wrapCircCm) % wrapCircCm) - halfCircCm
 
-  // Keep a 2px transparent outer frame so ClampToEdge UV sampling never streaks oversized graphics
-  ctx.clearRect(0, 0, canvas.width, 2)
-  ctx.clearRect(0, canvas.height - 2, canvas.width, 2)
-  ctx.clearRect(0, 0, 2, canvas.height)
-  ctx.clearRect(canvas.width - 2, 0, 2, canvas.height)
+    const drawWrappedCopy = (shiftCm: number) => {
+      const shiftedCenterCm = wrappedCenterXCm + shiftCm
+      const clipLeftCm = shiftedCenterCm - halfCircCm
+      const clipRightCm = shiftedCenterCm + halfCircCm
+      const clipLeftPx = ((clipLeftCm - visualBounds.minXCm) / wrapCircCm) * canvas.width
+      const clipRightPx = ((clipRightCm - visualBounds.minXCm) / wrapCircCm) * canvas.width
+      if (clipRightPx <= 0 || clipLeftPx >= canvas.width) {
+        return
+      }
+      const cxPx = ((shiftedCenterCm - visualBounds.minXCm) / wrapCircCm) * canvas.width
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(clipLeftPx, 0, clipRightPx - clipLeftPx, canvas.height)
+      ctx.clip()
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.translate(cxPx, centerY)
+      ctx.rotate(rotRad)
+      ctx.drawImage(image, -drawW / 2, -drawH / 2, drawW, drawH)
+      ctx.restore()
+    }
+
+    drawWrappedCopy(0)
+    drawWrappedCopy(-wrapCircCm)
+    drawWrappedCopy(wrapCircCm)
+
+    // Clear ONLY top & bottom 2px border (left & right wrap continuously across underarm seam via RepeatWrapping!)
+    ctx.clearRect(0, 0, canvas.width, 2)
+    ctx.clearRect(0, canvas.height - 2, canvas.width, 2)
+  } else {
+    const centerX = ((artCenterXCm - visualBounds.minXCm) / visualBounds.widthCm) * canvas.width
+    ctx.save()
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.translate(centerX, centerY)
+    ctx.rotate(rotRad)
+    ctx.drawImage(image, -drawW / 2, -drawH / 2, drawW, drawH)
+    ctx.restore()
+
+    // Keep a 2px transparent outer frame so ClampToEdge UV sampling never streaks oversized graphics
+    ctx.clearRect(0, 0, canvas.width, 2)
+    ctx.clearRect(0, canvas.height - 2, canvas.width, 2)
+    ctx.clearRect(0, 0, 2, canvas.height)
+    ctx.clearRect(canvas.width - 2, 0, 2, canvas.height)
+  }
 
   texture.needsUpdate = true
 }
@@ -440,6 +484,8 @@ function TShirtScene({
       canvas.height = height
       const texture = new THREE.CanvasTexture(canvas)
       texture.colorSpace = THREE.SRGBColorSpace
+      texture.wrapS = surface.includes('sleeve') ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping
+      texture.wrapT = THREE.ClampToEdgeWrapping
       texture.anisotropy = 8
       texture.generateMipmaps = true
       texture.minFilter = THREE.LinearMipmapLinearFilter

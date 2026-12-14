@@ -265,10 +265,23 @@ export interface SurfaceVisualCanvasBoundsCm {
 }
 
 /**
+ * Canonical unwrapped 360-degree sleeve circumference (cm) around mid-sleeve / bicep,
+ * derived consistently from the flat sleeve opening width (`2 × flatOpening × 1.04`).
+ * Shared across the 3D geodesic sleeve unwrap, 2D unwrapped sleeve editor, and visual mockup.
+ */
+export function getSleeveWrapCircumferenceCm(
+  dims: Pick<GarmentSizeDimensionsCm, 'sleeveOpeningWidthCm'>,
+): number {
+  return Number((dims.sleeveOpeningWidthCm * 2 * 1.04).toFixed(2))
+}
+
+/**
  * Physical cm bounds for the full-garment extended visual artwork texture used by 3D
- * `GarmentViewer` and `tshirtGeometry` UV mapping. Includes a small 2cm transparent safety
- * margin around the full torso/sleeve extents so oversized artwork never triggers ClampToEdge
- * border streaking while still mapping physical cm 1:1 with the 2D Precision Editor.
+ * `GarmentViewer` and `tshirtGeometry` UV mapping.
+ * - Front/Back torso includes a 2cm transparent safety margin on all 4 sides.
+ * - Sleeves span the EXACT 360-degree circumference (`[-halfWrapCm, +halfWrapCm]`) horizontally
+ *   so `THREE.RepeatWrapping` joins the underarm seam sub-pixel seamlessly, with a 2cm vertical
+ *   safety margin above shoulder cap and below sleeve cuff.
  */
 export function getSurfaceVisualCanvasBoundsCm(
   surface: SurfaceName,
@@ -286,11 +299,12 @@ export function getSurfaceVisualCanvasBoundsCm(
       heightCm: dims.bodyLengthCm + 4.0,
     }
   }
-  const halfSleeveW = dims.sleeveOpeningWidthCm * 0.72 + 2.0
+  const wrapCircCm = getSleeveWrapCircumferenceCm(dims)
+  const halfWrapCm = wrapCircCm * 0.5
   return {
-    minXCm: -halfSleeveW,
+    minXCm: -halfWrapCm,
     minYCm: -2.0,
-    widthCm: halfSleeveW * 2,
+    widthCm: wrapCircCm,
     heightCm: dims.sleeveLengthCm + 4.0,
   }
 }
@@ -315,10 +329,20 @@ export interface SurfacePlanarGeometryCm {
   collarOrCapPath: string
   /** Subtle seam & coverstitch SVG paths (shoulder/armscye/hem/cuff). */
   detailPaths: string[]
+  /** Unwrapped 360-degree sleeve metadata (only defined for left_sleeve / right_sleeve). */
+  sleeveUnwrap?: {
+    wrapCircumferenceCm: number
+    halfWrapCm: number
+    underarmDropCm: number
+    leftDirectionLabel: string
+    centerDirectionLabel: string
+    rightDirectionLabel: string
+    seamLabel: string
+  }
   /**
    * Evaluate exact planar left and right garment side-edge X coordinates (cm) at a given
    * vertical Y position (cm). For torso surfaces, returns the torso side-seam outline
-   * (pit-to-hem); for sleeves, returns the tapered flat sleeve side outline.
+   * (pit-to-hem); for sleeves, returns the unwrapped 360° sleeve boundary (bell cap -> underarm seam).
    */
   getSideEdgesAtY: (yCm: number) => { leftX: number; rightX: number }
 }
@@ -476,25 +500,40 @@ export function buildSurfacePlanarGeometryCm(
     }
   }
 
-  // Sleeve planar flat editing silhouette (Left or Right Sleeve)
-  // Y = 0 is top of shoulder cap seam; Y = sleeveLengthCm is sleeve cuff opening.
+  // Unwrapped 360-degree tailor's flat set-in sleeve pattern (Left or Right Sleeve)
+  // X = 0 is the outer sleeve crest; X = ±halfWrapCm are the matching left & right underarm seam edges
+  // that join seamlessly in 3D. Y = 0 is the shoulder cap crest; Y = sleeveLengthCm is the horizontal cuff.
   const sleeveLen = dims.sleeveLengthCm
-  const halfCuff = dims.sleeveOpeningWidthCm * 0.5
-  const halfCap = halfCuff * 1.18
-  const capArch = 2.4
+  const wrapCircCm = getSleeveWrapCircumferenceCm(dims)
+  const halfWrapCm = wrapCircCm * 0.5
+  const halfCuffCircCm = dims.sleeveOpeningWidthCm // full cuff circumference = 2 * flat sleeveOpeningWidthCm
+  const underarmDropCm = Number((sleeveLen * 0.47).toFixed(2))
+  const isLeftSleeve = surface === 'left_sleeve'
 
+  // Smooth bell-shaped set-in sleeve cap curve from left underarm seam -> shoulder crest -> right underarm seam
   const silhouettePath = [
-    `M ${(-halfCap).toFixed(2)} ${capArch.toFixed(2)}`,
-    `Q 0 ${(-capArch * 0.9).toFixed(2)} ${halfCap.toFixed(2)} ${capArch.toFixed(2)}`,
-    `L ${halfCuff.toFixed(2)} ${sleeveLen.toFixed(2)}`,
-    `Q 0 ${(sleeveLen + 0.6).toFixed(2)} ${(-halfCuff).toFixed(2)} ${sleeveLen.toFixed(2)}`,
+    `M ${(-halfWrapCm).toFixed(2)} ${underarmDropCm.toFixed(2)}`,
+    `C ${(-halfWrapCm * 0.66).toFixed(2)} ${underarmDropCm.toFixed(2)}, ${(-halfWrapCm * 0.42).toFixed(2)} 0.00, 0.00 0.00`,
+    `C ${(halfWrapCm * 0.42).toFixed(2)} 0.00, ${(halfWrapCm * 0.66).toFixed(2)} ${underarmDropCm.toFixed(2)}, ${halfWrapCm.toFixed(2)} ${underarmDropCm.toFixed(2)}`,
+    `L ${halfCuffCircCm.toFixed(2)} ${sleeveLen.toFixed(2)}`,
+    `L ${(-halfCuffCircCm).toFixed(2)} ${sleeveLen.toFixed(2)}`,
     'Z',
   ].join(' ')
 
-  const collarOrCapPath = `M ${(-halfCap).toFixed(2)} ${capArch.toFixed(2)} Q 0 ${(-capArch * 0.9).toFixed(2)} ${halfCap.toFixed(2)} ${capArch.toFixed(2)}`
+  const collarOrCapPath = [
+    `M ${(-halfWrapCm).toFixed(2)} ${underarmDropCm.toFixed(2)}`,
+    `C ${(-halfWrapCm * 0.66).toFixed(2)} ${underarmDropCm.toFixed(2)}, ${(-halfWrapCm * 0.42).toFixed(2)} 0.00, 0.00 0.00`,
+    `C ${(halfWrapCm * 0.42).toFixed(2)} 0.00, ${(halfWrapCm * 0.66).toFixed(2)} ${underarmDropCm.toFixed(2)}, ${halfWrapCm.toFixed(2)} ${underarmDropCm.toFixed(2)}`,
+  ].join(' ')
+
+  const quarterX = halfWrapCm * 0.5
+  const quarterCapY = underarmDropCm * 0.5
   const detailPaths = [
-    // Subtle cuff double-needle coverstitch (~1.8cm above sleeve opening)
-    `M ${(-halfCuff - 0.1).toFixed(2)} ${(sleeveLen - 1.8).toFixed(2)} Q 0 ${(sleeveLen - 1.3).toFixed(2)} ${(halfCuff + 0.1).toFixed(2)} ${(sleeveLen - 1.8).toFixed(2)}`,
+    // Subtle front/back circumferential fold-line guides at ±90° (±halfWrap/2)
+    `M ${(-quarterX).toFixed(2)} ${quarterCapY.toFixed(2)} L ${(-quarterX * 0.96).toFixed(2)} ${sleeveLen.toFixed(2)}`,
+    `M ${quarterX.toFixed(2)} ${quarterCapY.toFixed(2)} L ${(quarterX * 0.96).toFixed(2)} ${sleeveLen.toFixed(2)}`,
+    // Subtle twin double-needle cuff coverstitch (~1.8cm above sleeve cuff)
+    `M ${(-halfCuffCircCm - 0.1).toFixed(2)} ${(sleeveLen - 1.8).toFixed(2)} L ${(halfCuffCircCm + 0.1).toFixed(2)} ${(sleeveLen - 1.8).toFixed(2)}`,
   ]
 
   const printW = cal?.printable_width_cm ?? dims.sleevePrintable.widthCm
@@ -509,17 +548,31 @@ export function buildSurfacePlanarGeometryCm(
     height: printH,
   }
 
+  // Exact unwrapped sleeve lateral edge X at vertical Y (bell-cap shoulder slope above underarmDropCm;
+  // gently tapered underarm seam edges below underarmDropCm).
   const getSideEdgesAtY = (yCm: number): { leftX: number; rightX: number } => {
-    const t = Math.max(0, Math.min(1, (yCm - capArch) / Math.max(0.1, sleeveLen - capArch)))
-    const halfW = halfCap + (halfCuff - halfCap) * t
+    if (yCm <= 0) {
+      return { leftX: 0, rightX: 0 }
+    }
+    if (yCm < underarmDropCm) {
+      const frac = Math.max(0, Math.min(1, yCm / Math.max(0.1, underarmDropCm)))
+      // Smooth S-curve inverse matching the bell-shaped cubic Bézier shoulder cap
+      const halfW = halfWrapCm * Math.pow(frac, 0.52)
+      return { leftX: -halfW, rightX: halfW }
+    }
+    const t = Math.max(
+      0,
+      Math.min(1, (yCm - underarmDropCm) / Math.max(0.1, sleeveLen - underarmDropCm)),
+    )
+    const halfW = halfWrapCm + (halfCuffCircCm - halfWrapCm) * t
     return { leftX: -halfW, rightX: halfW }
   }
 
-  const padX = 9.5
-  const padTop = 6.5
-  const padBottom = 7.5
-  const minX = -(halfCap + padX)
-  const width = (halfCap + padX) * 2
+  const padX = 9.0
+  const padTop = 7.0
+  const padBottom = 8.5
+  const minX = -(halfWrapCm + padX)
+  const width = (halfWrapCm + padX) * 2
   const minY = -padTop
   const height = sleeveLen + padTop + padBottom
 
@@ -535,6 +588,15 @@ export function buildSurfacePlanarGeometryCm(
     surfaceClipPath: silhouettePath,
     collarOrCapPath,
     detailPaths,
+    sleeveUnwrap: {
+      wrapCircumferenceCm: wrapCircCm,
+      halfWrapCm,
+      underarmDropCm,
+      leftDirectionLabel: isLeftSleeve ? '← Front' : '← Back',
+      centerDirectionLabel: 'Outer Center',
+      rightDirectionLabel: isLeftSleeve ? 'Back →' : 'Front →',
+      seamLabel: 'Seam',
+    },
     getSideEdgesAtY,
   }
 }

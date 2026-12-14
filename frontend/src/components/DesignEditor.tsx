@@ -99,7 +99,7 @@ function LiveMeasurementOverlay({
 }: DimensionOverlayProps) {
   const { bbox, planarGeometry } = measurements
   const isSleeve = measurements.surface.includes('sleeve')
-  const scaleUnit = isSleeve ? 0.42 : 1.0
+  const scaleUnit = isSleeve ? 0.64 : 1.0
   const fontSize = (isExpanded ? 2.05 : 2.35) * scaleUnit
   const strokeW = (isExpanded ? 0.21 : 0.25) * scaleUnit
   const pillH = fontSize * 1.52
@@ -204,20 +204,31 @@ function LiveMeasurementOverlay({
     ? Math.min(topRefY, bbox.top) - pillH * 0.85
     : (topRefY + bbox.top) * 0.5
 
-  // 2. Left & right side-edge labels: push outside garment margin whenever clearance is tight or negative
+  // 2. Left & right side-edge labels: push outside garment margin whenever clearance is tight or negative,
+  //    clamped strictly inside the SVG viewBox so labels never clip off the edges when crossing the sleeve seam
+  const viewMinX = planarGeometry.viewBox.minX
+  const viewMaxX = planarGeometry.viewBox.minX + planarGeometry.viewBox.width
   const leftLabel = `${measurements.fromLeftEdgeCm.toFixed(1)}`
   const leftLabelW = estimatePillW(leftLabel)
   const leftTight = measurements.fromLeftEdgeCm < leftLabelW + 2.0 * scaleUnit
-  const leftPillX = leftTight
+  const rawLeftPillX = leftTight
     ? Math.min(leftEdgeX, bbox.left) - leftLabelW * 0.5 - 1.4 * scaleUnit
     : (leftEdgeX + bbox.left) * 0.5
+  const leftPillX = Math.max(
+    viewMinX + leftLabelW * 0.5 + 0.8 * scaleUnit,
+    Math.min(viewMaxX - leftLabelW * 0.5 - 0.8 * scaleUnit, rawLeftPillX),
+  )
 
   const rightLabel = `${measurements.fromRightEdgeCm.toFixed(1)}`
   const rightLabelW = estimatePillW(rightLabel)
   const rightTight = measurements.fromRightEdgeCm < rightLabelW + 2.0 * scaleUnit
-  const rightPillX = rightTight
+  const rawRightPillX = rightTight
     ? Math.max(rightEdgeX, bbox.right) + rightLabelW * 0.5 + 1.4 * scaleUnit
     : (bbox.right + rightEdgeX) * 0.5
+  const rightPillX = Math.max(
+    viewMinX + rightLabelW * 0.5 + 0.8 * scaleUnit,
+    Math.min(viewMaxX - rightLabelW * 0.5 - 0.8 * scaleUnit, rawRightPillX),
+  )
 
   // 3. Artwork physical W × H pill + Bottom hem/cuff pill: guarantee vertical separation so pills never collide
   const sizeBadgeText = measurements.isRotated
@@ -233,7 +244,7 @@ function LiveMeasurementOverlay({
   const bottomTight = bottomRoom < pillH * 2.9
 
   const sizeBadgeY = bottomTight
-    ? Math.max(bottomY, bbox.bottom) + pillH * 1.05
+    ? Math.max(bottomY, bbox.bottom) + (isSleeve ? pillH * 2.15 : pillH * 1.05)
     : bbox.bottom + pillH * 0.82
 
   const bottomPillX = bottomTight
@@ -244,9 +255,8 @@ function LiveMeasurementOverlay({
     : Math.max((bbox.bottom + bottomY) * 0.5, sizeBadgeY + pillH * 1.28)
 
   // Clamp blue size badge X within the SVG viewBox so wide rotated labels never clip off the edges
-  const minBadgeX = planarGeometry.viewBox.minX + sizeBadgeW * 0.5 + 0.8 * scaleUnit
-  const maxBadgeX =
-    planarGeometry.viewBox.minX + planarGeometry.viewBox.width - sizeBadgeW * 0.5 - 0.8 * scaleUnit
+  const minBadgeX = viewMinX + sizeBadgeW * 0.5 + 0.8 * scaleUnit
+  const maxBadgeX = viewMaxX - sizeBadgeW * 0.5 - 0.8 * scaleUnit
   const sizeBadgeX = Math.max(minBadgeX, Math.min(maxBadgeX, measurements.centerXCm))
 
   return (
@@ -765,6 +775,71 @@ function PrecisionGarmentCanvas({
               {(() => {
                 const cx = printableRect.left + placement.x * printableW
                 const cy = printableRect.top + placement.y * printableH
+                const sleeveWrap = planar.sleeveUnwrap
+
+                // For 360-degree unwrapped sleeves, render seamless periodic wrap-around across
+                // the left/right underarm seams when artwork crosses ±halfWrapCm (matching 3D 1:1)
+                // without duplicating smaller artwork or overlapping itself when wider than C.
+                if (sleeveWrap) {
+                  const C = sleeveWrap.wrapCircumferenceCm
+                  const halfC = sleeveWrap.halfWrapCm
+                  const wrappedCx = ((((cx + halfC) % C) + C) % C) - halfC
+                  const shifts = [0, -C, C]
+                  return shifts.map((shift, idx) => {
+                    const scx = wrappedCx + shift
+                    const left = scx - placement.widthCm * 0.5
+                    const top = cy - placement.heightCm * 0.5
+                    const winLeft = scx - halfC
+                    const winRight = scx + halfC
+                    if (winRight <= -halfC - 0.1 || winLeft >= halfC + 0.1) {
+                      return null
+                    }
+                    const winClipId = `${markerPrefix}-sleeve-win-${idx}`
+                    return (
+                      <g key={shift}>
+                        <defs>
+                          <clipPath id={winClipId}>
+                            <rect
+                              x={winLeft}
+                              y={viewBox.minY}
+                              width={C}
+                              height={viewBox.height}
+                            />
+                          </clipPath>
+                        </defs>
+                        <g clipPath={`url(#${winClipId})`}>
+                          <g transform={`rotate(${placement.rotation} ${scx} ${cy})`}>
+                            {placement.hasTransparency && (
+                              <rect
+                                x={left}
+                                y={top}
+                                width={placement.widthCm}
+                                height={placement.heightCm}
+                                fill={`url(#${markerPrefix}-checker)`}
+                              />
+                            )}
+                            <image
+                              data-testid={
+                                idx === 0
+                                  ? isExpanded
+                                    ? 'editor-artwork-image-expanded'
+                                    : 'editor-artwork-image'
+                                  : undefined
+                              }
+                              href={artworkAsset.objectUrl ?? undefined}
+                              x={left}
+                              y={top}
+                              width={placement.widthCm}
+                              height={placement.heightCm}
+                              preserveAspectRatio="none"
+                            />
+                          </g>
+                        </g>
+                      </g>
+                    )
+                  })
+                }
+
                 const left = cx - placement.widthCm * 0.5
                 const top = cy - placement.heightCm * 0.5
                 const rotAttr = `rotate(${placement.rotation} ${cx} ${cy})`
@@ -802,19 +877,91 @@ function PrecisionGarmentCanvas({
             fill={activeSurface.includes('sleeve') ? 'none' : garmentColor}
             fillOpacity={activeSurface.includes('sleeve') ? 0 : 0.92}
             stroke={garmentStroke}
-            strokeWidth={activeSurface.includes('sleeve') ? 0.24 : 0.36}
+            strokeWidth={activeSurface.includes('sleeve') ? 0.34 : 0.36}
           />
-          {/* Armhole seams & coverstitch hem/cuff lines */}
+          {/* Armhole seams, sleeve circumferential guides & coverstitch hem/cuff lines */}
           {planar.detailPaths.map((d, idx) => (
             <path
               key={idx}
               d={d}
               fill="none"
               stroke={detailStroke}
-              strokeWidth={activeSurface.includes('sleeve') ? 0.16 : 0.28}
-              strokeDasharray={idx >= 2 ? '0.9 0.7' : undefined}
+              strokeWidth={activeSurface.includes('sleeve') ? 0.24 : 0.28}
+              strokeDasharray={
+                activeSurface.includes('sleeve')
+                  ? idx < 2
+                    ? '0.7 0.7'
+                    : '0.9 0.6'
+                  : idx >= 2
+                    ? '0.9 0.7'
+                    : undefined
+              }
             />
           ))}
+
+          {/* Unwrapped 360° sleeve directional & underarm seam indicators */}
+          {planar.sleeveUnwrap && (
+            <g
+              data-testid={isExpanded ? 'sleeve-unwrap-guides-expanded' : 'sleeve-unwrap-guides'}
+              className="pointer-events-none select-none"
+            >
+              <text
+                x={-planar.sleeveUnwrap.halfWrapCm}
+                y={planar.bottomBoundaryY + 2.2}
+                textAnchor="start"
+                fill={darkFabric ? '#cbd5e1' : '#475569'}
+                fontSize={isExpanded ? 1.45 : 1.5}
+                fontWeight="600"
+              >
+                {planar.sleeveUnwrap.leftDirectionLabel}
+              </text>
+              <text
+                x={0}
+                y={planar.bottomBoundaryY + 2.2}
+                textAnchor="middle"
+                fill={darkFabric ? '#94a3b8' : '#64748b'}
+                fontSize={isExpanded ? 1.38 : 1.38}
+                fontWeight="500"
+              >
+                {isExpanded
+                  ? `${planar.sleeveUnwrap.centerDirectionLabel} · ${planar.sleeveUnwrap.wrapCircumferenceCm.toFixed(0)} cm 360°`
+                  : `Outer · ${planar.sleeveUnwrap.wrapCircumferenceCm.toFixed(0)} cm 360°`}
+              </text>
+              <text
+                x={planar.sleeveUnwrap.halfWrapCm}
+                y={planar.bottomBoundaryY + 2.2}
+                textAnchor="end"
+                fill={darkFabric ? '#cbd5e1' : '#475569'}
+                fontSize={isExpanded ? 1.45 : 1.5}
+                fontWeight="600"
+              >
+                {planar.sleeveUnwrap.rightDirectionLabel}
+              </text>
+              {/* Underarm seam edge ticks */}
+              <text
+                x={-planar.sleeveUnwrap.halfWrapCm - 1.2}
+                y={(planar.sleeveUnwrap.underarmDropCm + planar.bottomBoundaryY) * 0.5}
+                textAnchor="end"
+                dominantBaseline="central"
+                fill={darkFabric ? '#94a3b8' : '#64748b'}
+                fontSize={isExpanded ? 1.35 : 1.6}
+                fontWeight="600"
+              >
+                {planar.sleeveUnwrap.seamLabel}
+              </text>
+              <text
+                x={planar.sleeveUnwrap.halfWrapCm + 1.2}
+                y={(planar.sleeveUnwrap.underarmDropCm + planar.bottomBoundaryY) * 0.5}
+                textAnchor="start"
+                dominantBaseline="central"
+                fill={darkFabric ? '#94a3b8' : '#64748b'}
+                fontSize={isExpanded ? 1.35 : 1.6}
+                fontWeight="600"
+              >
+                {planar.sleeveUnwrap.seamLabel}
+              </text>
+            </g>
+          )}
 
           {/* Garment centerline alignment guide spanning full garment height */}
           {showGuides && (

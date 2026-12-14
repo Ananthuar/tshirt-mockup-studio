@@ -333,18 +333,24 @@ class DesignExportService:
             span_h_cm = body_len + 6.0
             origin_y_cm = -3.0
         else:
+            # Unwrapped 360-degree tailor's set-in sleeve bell pattern matching frontend 2D/3D sleeve mapping
             sl_len = dims["sleeve_len"]
-            half_cuff = dims["sleeve_open"] * 0.5
-            half_cap = half_cuff * 1.18
-            cap_arch = 2.4
+            wrap_circ = round(dims["sleeve_open"] * 2.0 * 1.04, 2)
+            half_wrap = wrap_circ * 0.5
+            half_cuff_circ = dims["sleeve_open"]
+            underarm_drop = round(sl_len * 0.47, 2)
             silhouette_cm = [
-                (-half_cap, cap_arch),
-                (-half_cap * 0.5, 0.4),
+                (-half_wrap, underarm_drop),
+                (-half_wrap * 0.78, underarm_drop * 0.88),
+                (-half_wrap * 0.52, underarm_drop * 0.44),
+                (-half_wrap * 0.24, underarm_drop * 0.10),
                 (0.0, 0.0),
-                (half_cap * 0.5, 0.4),
-                (half_cap, cap_arch),
-                (half_cuff, sl_len),
-                (-half_cuff, sl_len),
+                (half_wrap * 0.24, underarm_drop * 0.10),
+                (half_wrap * 0.52, underarm_drop * 0.44),
+                (half_wrap * 0.78, underarm_drop * 0.88),
+                (half_wrap, underarm_drop),
+                (half_cuff_circ, sl_len),
+                (-half_cuff_circ, sl_len),
             ]
             surface_clip_cm = silhouette_cm
             cal = extract_surface_calibration(surface_config or {}, surface)
@@ -356,7 +362,7 @@ class DesignExportService:
             )
             print_top_cm = offset_y
             print_left_cm = -printable_w_cm * 0.5
-            span_w_cm = half_cap * 2.0 + 6.0
+            span_w_cm = wrap_circ + 6.0
             span_h_cm = sl_len + 5.0
             origin_y_cm = -2.5
 
@@ -396,10 +402,31 @@ class DesignExportService:
                     try:
                         art_cx_cm = print_left_cm + float(placement.position_x) * printable_w_cm
                         art_cy_cm = print_top_cm + float(placement.position_y) * printable_h_cm
-                        art_cx_px, art_cy_px = to_px((art_cx_cm, art_cy_cm))
-                        dest_x = round(art_cx_px - rotated.width * 0.5)
-                        dest_y = round(art_cy_px - rotated.height * 0.5)
-                        _alpha_composite_clipped(art_layer, rotated, dest_x, dest_y)
+                        if not is_torso:
+                            # Seamless 360-degree periodic sleeve wrap across underarm seam without overlap
+                            wrap_circ = round(dims["sleeve_open"] * 2.0 * 1.04, 2)
+                            half_wrap = wrap_circ * 0.5
+                            wrapped_cx = ((art_cx_cm + half_wrap) % wrap_circ) - half_wrap
+                            for shift_cm in (0.0, -wrap_circ, wrap_circ):
+                                scx = wrapped_cx + shift_cm
+                                win_l = max(0, round(to_px((scx - half_wrap, 0.0))[0]))
+                                win_r = min(panel_w, round(to_px((scx + half_wrap, 0.0))[0]))
+                                if win_r <= win_l:
+                                    continue
+                                art_cx_px, art_cy_px = to_px((scx, art_cy_cm))
+                                dest_x = round(art_cx_px - rotated.width * 0.5)
+                                dest_y = round(art_cy_px - rotated.height * 0.5)
+                                tmp_wrap = Image.new("RGBA", (panel_w, panel_h), (0, 0, 0, 0))
+                                _alpha_composite_clipped(tmp_wrap, rotated, dest_x, dest_y)
+                                win_crop = tmp_wrap.crop((win_l, 0, win_r, panel_h))
+                                art_layer.alpha_composite(win_crop, dest=(win_l, 0))
+                                win_crop.close()
+                                tmp_wrap.close()
+                        else:
+                            art_cx_px, art_cy_px = to_px((art_cx_cm, art_cy_cm))
+                            dest_x = round(art_cx_px - rotated.width * 0.5)
+                            dest_y = round(art_cy_px - rotated.height * 0.5)
+                            _alpha_composite_clipped(art_layer, rotated, dest_x, dest_y)
                     finally:
                         if rotated is not resized:
                             rotated.close()

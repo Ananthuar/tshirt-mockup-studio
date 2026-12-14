@@ -105,6 +105,10 @@ interface QuadMesh {
   faces: Array<[number, number, number, number]>
   regions: FaceRegion[]
   surfaces: SurfaceName[]
+  /** Per-quad seam-split parametric (u, v) coordinates for continuous 360° sleeve unwrapping. */
+  sleeveUVParams: Array<
+    readonly [number, number, number, number, number, number, number, number] | null
+  >
 }
 
 interface DerivedScaleFactors {
@@ -186,7 +190,7 @@ function signedPow(v: number, exp: number): number {
  * loops (bottom hem, sleeve cuffs, neckline) using the cubic B-spline boundary rule.
  */
 function subdivideCatmullClark(mesh: QuadMesh): QuadMesh {
-  const { vertices, faces, regions, surfaces } = mesh
+  const { vertices, faces, regions, surfaces, sleeveUVParams } = mesh
   const numVerts = vertices.length
   const numFaces = faces.length
 
@@ -304,6 +308,9 @@ function subdivideCatmullClark(mesh: QuadMesh): QuadMesh {
   const nextFaces: Array<[number, number, number, number]> = []
   const nextRegions: FaceRegion[] = []
   const nextSurfaces: SurfaceName[] = []
+  const nextSleeveUVs: Array<
+    readonly [number, number, number, number, number, number, number, number] | null
+  > = []
 
   for (let fi = 0; fi < numFaces; fi += 1) {
     const [v0, v1, v2, v3] = faces[fi]
@@ -321,9 +328,38 @@ function subdivideCatmullClark(mesh: QuadMesh): QuadMesh {
     nextFaces.push([e30, fp, e23, v3])
     nextRegions.push(reg, reg, reg, reg)
     nextSurfaces.push(surf, surf, surf, surf)
+
+    const uvP = sleeveUVParams[fi]
+    if (uvP === null) {
+      nextSleeveUVs.push(null, null, null, null)
+    } else {
+      const [u0, v0p, u1, v1p, u2, v2p, u3, v3p] = uvP
+      const ue01 = (u0 + u1) * 0.5
+      const ve01 = (v0p + v1p) * 0.5
+      const ue12 = (u1 + u2) * 0.5
+      const ve12 = (v1p + v2p) * 0.5
+      const ue23 = (u2 + u3) * 0.5
+      const ve23 = (v2p + v3p) * 0.5
+      const ue30 = (u3 + u0) * 0.5
+      const ve30 = (v3p + v0p) * 0.5
+      const ufp = (u0 + u1 + u2 + u3) * 0.25
+      const vfp = (v0p + v1p + v2p + v3p) * 0.25
+      nextSleeveUVs.push(
+        [u0, v0p, ue01, ve01, ufp, vfp, ue30, ve30],
+        [ue01, ve01, u1, v1p, ue12, ve12, ufp, vfp],
+        [ufp, vfp, ue12, ve12, u2, v2p, ue23, ve23],
+        [ue30, ve30, ufp, vfp, ue23, ve23, u3, v3p],
+      )
+    }
   }
 
-  return { vertices: nextVerts, faces: nextFaces, regions: nextRegions, surfaces: nextSurfaces }
+  return {
+    vertices: nextVerts,
+    faces: nextFaces,
+    regions: nextRegions,
+    surfaces: nextSurfaces,
+    sleeveUVParams: nextSleeveUVs,
+  }
 }
 
 /**
@@ -376,6 +412,9 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
   const faces: Array<[number, number, number, number]> = []
   const regions: FaceRegion[] = []
   const surfaces: SurfaceName[] = []
+  const sleeveUVParams: Array<
+    readonly [number, number, number, number, number, number, number, number] | null
+  > = []
 
   const colAngles: number[] = []
   for (let ic = 0; ic < cols; ic += 1) {
@@ -578,6 +617,7 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
       regions.push('torso')
       // Columns 0..7 span angle [0, PI] (+Z front torso); columns 8..15 span [PI, 2*PI] (-Z back torso)
       surfaces.push(ic < 8 ? 'front' : 'back')
+      sleeveUVParams.push(null)
     }
   }
 
@@ -744,9 +784,36 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
       cuffTangent: lastTangent,
     }
 
-    for (let s = 0; s < rings.length - 1; s += 1) {
+    const numSegments = rings.length - 1
+    // Seam-split circumferential parametric mapping around k = 4 (exact underarm seam):
+    // k = 0 (outer crest) maps to u = 0.5; k = 4 splits cleanly at u = 0.0 and u = 1.0 so
+    // NO quad ever straddles the 360-degree seam and text reads upright left-to-right on both sleeves.
+    const leftU: ReadonlyArray<readonly [number, number]> = [
+      [0.5, 0.375],
+      [0.375, 0.25],
+      [0.25, 0.125],
+      [0.125, 0.0],
+      [1.0, 0.875],
+      [0.875, 0.75],
+      [0.75, 0.625],
+      [0.625, 0.5],
+    ]
+    const rightU: ReadonlyArray<readonly [number, number]> = [
+      [0.5, 0.625],
+      [0.625, 0.75],
+      [0.75, 0.875],
+      [0.875, 1.0],
+      [0.0, 0.125],
+      [0.125, 0.25],
+      [0.25, 0.375],
+      [0.375, 0.5],
+    ]
+
+    for (let s = 0; s < numSegments; s += 1) {
       const r0 = rings[s]
       const r1 = rings[s + 1]
+      const v0 = s / numSegments
+      const v1 = (s + 1) / numSegments
       for (let k = 0; k < 8; k += 1) {
         const kn = (k + 1) % 8
         const a = r0[k]
@@ -754,9 +821,13 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
         const c = r1[kn]
         const d = r1[k]
         if (side === 1) {
+          const [uA, uB] = leftU[k]
           faces.push([a, b, c, d])
+          sleeveUVParams.push([uA, v0, uB, v0, uB, v1, uA, v1])
         } else {
+          const [uA, uB] = rightU[k]
           faces.push([a, d, c, b])
+          sleeveUVParams.push([uA, v0, uA, v1, uB, v1, uB, v0])
         }
         regions.push(region)
         surfaces.push(region)
@@ -768,7 +839,7 @@ function buildTShirtControlCage(f: DerivedScaleFactors): {
   extrudeSleeve(-1)
 
   return {
-    cage: { vertices, faces, regions, surfaces },
+    cage: { vertices, faces, regions, surfaces, sleeveUVParams },
     sleeveAxisRef,
   }
 }
@@ -1775,9 +1846,21 @@ function buildExtendedTorsoPrintMesh(
 }
 
 /**
- * Build a full-surface, garment-shaped cloth-conforming sleeve print overlay directly from the
- * subdivided exterior sleeve mesh (covering shoulder cap through cuff across the visible outer
- * sleeve arc while excluding deep tucked underarm faces to avoid UV seam wrap artifacts).
+ * Build a continuous 360-degree seam-aware geodesic sleeve print overlay covering EVERY
+ * exterior quad of the sleeve (outer crest, front face, rear face, and full underside)
+ * from the exact armhole/shoulder seam down to the folded sleeve cuff.
+ *
+ * Unwrapping method (Tailor's Flat-Sleeve Geodesic Parameterization):
+ * - Control-cage sleeve quads are split cleanly along the real sewn underarm seam (k = 4)
+ *   and subdivided twice into a manifold 16x32 exterior quad grid (512 quads, zero skipped
+ *   faces, zero quads straddling u = 0 <-> 1).
+ * - Vertical coordinate `yCm` is integrated by actual 3D geodesic arc-length UPWARD from the
+ *   horizontal sleeve cuff (`yCm = sleeveLengthCm`), anchored so the outer shoulder cap crest
+ *   reaches `yCm = 0` while the shorter armpit seam stops naturally at its true physical height
+ *   (~10cm) — eliminating texture compression/stretching near the shoulder and armpit!
+ * - Circumferential coordinate `u` is integrated by actual 3D geodesic arc-length outward from
+ *   the outer sleeve centerline (`u = 0.5`) to the left (`u = 0.0`) and right (`u = 1.0`)
+ *   underarm seam edges, pairing with `THREE.RepeatWrapping` on S for seamless 360° wrapping.
  */
 function buildExtendedSleevePrintMesh(
   side: 1 | -1,
@@ -1785,97 +1868,121 @@ function buildExtendedSleevePrintMesh(
   outerNormals: THREE.Vector3[],
   outerAO: Float32Array,
   params: Garment3DSizeParams,
-  f: DerivedScaleFactors,
-  sleeveAxisRef: { topCenter: THREE.Vector3; bottomCenter: THREE.Vector3; cuffCenter: THREE.Vector3 },
 ): THREE.BufferGeometry {
+  const targetSurface: SurfaceName = side === 1 ? 'left_sleeve' : 'right_sleeve'
+  const surfaceOffset = 0.00088
+  const NU = 32
+  const NV = 16
+  const HALF_U = NU / 2
+
+  // 1. Reconstruct the exact 17 x 33 subdivided exterior sleeve vertex grid (seam split at iu=0 & iu=32)
+  const gridPos: Array<Array<THREE.Vector3 | null>> = Array.from({ length: NV + 1 }, () =>
+    new Array<THREE.Vector3 | null>(NU + 1).fill(null),
+  )
+
+  for (let fi = 0; fi < mesh.faces.length; fi += 1) {
+    if (mesh.surfaces[fi] !== targetSurface) {
+      continue
+    }
+    const uvP = mesh.sleeveUVParams[fi]
+    if (!uvP) {
+      continue
+    }
+    const quad = mesh.faces[fi]
+    for (let k = 0; k < 4; k += 1) {
+      const iu = Math.max(0, Math.min(NU, Math.round(uvP[k * 2] * NU)))
+      const iv = Math.max(0, Math.min(NV, Math.round(uvP[k * 2 + 1] * NV)))
+      gridPos[iv][iu] = mesh.vertices[quad[k]]
+    }
+  }
+
+  // Measure outer sleeve crest (iu = 16) geodesic arc length from shoulder cap (iv = 0) to cuff (iv = 16)
+  let outerCrestLenM = 0
+  for (let iv = 0; iv < NV; iv += 1) {
+    const p0 = gridPos[iv][HALF_U]
+    const p1 = gridPos[iv + 1][HALF_U]
+    if (p0 && p1) {
+      outerCrestLenM += p0.distanceTo(p1)
+    }
+  }
+  const cmPerMetreY = params.sleeveLengthCm / Math.max(0.05, outerCrestLenM)
+
+  // 2. Integrate physical longitudinal yCm upward from horizontal cuff (iv = NV -> yCm = sleeveLengthCm)
+  const yCmGrid: number[][] = Array.from({ length: NV + 1 }, () =>
+    new Array<number>(NU + 1).fill(params.sleeveLengthCm),
+  )
+  for (let iu = 0; iu <= NU; iu += 1) {
+    yCmGrid[NV][iu] = params.sleeveLengthCm
+    for (let iv = NV - 1; iv >= 0; iv -= 1) {
+      const pTop = gridPos[iv][iu]
+      const pBot = gridPos[iv + 1][iu]
+      const segM = pTop && pBot ? pTop.distanceTo(pBot) : 0
+      yCmGrid[iv][iu] = yCmGrid[iv + 1][iu] - segM * cmPerMetreY
+    }
+  }
+
+  // 3. Integrate physical circumferential u in [0, 1] by exact 3D geodesic arc-length along every row
+  //    (iu = 0 -> u = 0.0 underarm seam, iu = 16 -> u = 0.5 outer crest, iu = 32 -> u = 1.0 underarm seam)
+  const uGrid: number[][] = Array.from({ length: NV + 1 }, () =>
+    new Array<number>(NU + 1).fill(0.5),
+  )
+  for (let iv = 0; iv <= NV; iv += 1) {
+    const leftCum = new Array<number>(HALF_U + 1).fill(0)
+    for (let step = 1; step <= HALF_U; step += 1) {
+      const a = gridPos[iv][HALF_U - step + 1]
+      const b = gridPos[iv][HALF_U - step]
+      leftCum[step] = leftCum[step - 1] + (a && b ? a.distanceTo(b) : 0)
+    }
+    const leftTotal = Math.max(1e-5, leftCum[HALF_U])
+    for (let step = 0; step <= HALF_U; step += 1) {
+      uGrid[iv][HALF_U - step] = 0.5 - (leftCum[step] / leftTotal) * 0.5
+    }
+
+    const rightCum = new Array<number>(HALF_U + 1).fill(0)
+    for (let step = 1; step <= HALF_U; step += 1) {
+      const a = gridPos[iv][HALF_U + step - 1]
+      const b = gridPos[iv][HALF_U + step]
+      rightCum[step] = rightCum[step - 1] + (a && b ? a.distanceTo(b) : 0)
+    }
+    const rightTotal = Math.max(1e-5, rightCum[HALF_U])
+    for (let step = 0; step <= HALF_U; step += 1) {
+      uGrid[iv][HALF_U + step] = 0.5 + (rightCum[step] / rightTotal) * 0.5
+    }
+  }
+
+  // 4. Emit EVERY exterior sleeve quad (512 quads -> 100% 360-degree coverage, zero missing faces!)
   const positions: number[] = []
   const normals: number[] = []
   const uvs: number[] = []
   const colors: number[] = []
   const indices: number[] = []
 
-  const targetSurface: SurfaceName = side === 1 ? 'left_sleeve' : 'right_sleeve'
-  const surfaceOffset = 0.00095
+  const canvasMinY = -2.0
+  const canvasH = params.sleeveLengthCm + 4.0
 
-  // Derive consistent local sleeve orthonormal frame (axisDir along sleeve, outerUp outward/up, frontVec +Z)
-  const axisDir = sleeveAxisRef.cuffCenter
-    .clone()
-    .sub(sleeveAxisRef.topCenter)
-    .normalize()
-  const worldFront = new THREE.Vector3(0, 0, 1)
-  const outerUp = new THREE.Vector3().crossVectors(worldFront, axisDir).normalize()
-  if (outerUp.y < 0) {
-    outerUp.negate()
-  }
-  const frontVec = new THREE.Vector3().crossVectors(axisDir, outerUp).normalize()
-  if (frontVec.z < 0) {
-    frontVec.negate()
-  }
-
-  // Measure actual sleeve vertex span along axisDir (from shoulder seam -> exact sleeve cuff)
-  let minAlong = Infinity
-  let maxAlong = -Infinity
   for (let fi = 0; fi < mesh.faces.length; fi += 1) {
     if (mesh.surfaces[fi] !== targetSurface) {
       continue
     }
-    for (const vi of mesh.faces[fi]) {
-      const along = mesh.vertices[vi].clone().sub(sleeveAxisRef.topCenter).dot(axisDir)
-      if (along < minAlong) minAlong = along
-      if (along > maxAlong) maxAlong = along
-    }
-  }
-  const sleeveSpanM = Math.max(0.06, maxAlong - minAlong)
-
-  const halfCanvasW = params.sleeveOpeningWidthCm * 0.72 + 2.0
-  const canvasMinX = -halfCanvasW
-  const canvasW = halfCanvasW * 2
-  const canvasMinY = -2.0
-  const canvasH = params.sleeveLengthCm + 4.0
-  // Approximate outer sleeve radius in cm for distortion-free cylindrical arc mapping
-  const sleeveRadiusCm = (params.sleeveOpeningWidthCm / Math.PI) * 1.12 * (0.95 + 0.05 * f.sleeveRadScale)
-
-  for (let fi = 0; fi < mesh.faces.length; fi += 1) {
-    if (mesh.surfaces[fi] !== targetSurface) {
+    const uvP = mesh.sleeveUVParams[fi]
+    if (!uvP) {
       continue
     }
     const quad = mesh.faces[fi]
-
-    // Exclude deep inner-underarm faces (normal facing inward toward ribs) to prevent UV wrap seams
-    const faceNormal = new THREE.Vector3()
-      .add(outerNormals[quad[0]])
-      .add(outerNormals[quad[1]])
-      .add(outerNormals[quad[2]])
-      .add(outerNormals[quad[3]])
-      .normalize()
-    if (faceNormal.dot(outerUp) < -0.30) {
-      continue
-    }
-
     const baseIdx = positions.length / 3
+
     for (let k = 0; k < 4; k += 1) {
       const vi = quad[k]
       const v = mesh.vertices[vi]
       const nm = outerNormals[vi]
       const ao = outerAO[vi]
 
-      const rel = v.clone().sub(sleeveAxisRef.topCenter)
-      const along = rel.dot(axisDir)
-      const axisClosest = sleeveAxisRef.topCenter.clone().addScaledVector(axisDir, along)
-      const radial = v.clone().sub(axisClosest)
-
-      const upComp = radial.dot(outerUp)
-      const frontComp = radial.dot(frontVec)
-      // Angle around outer sleeve crest (0 at outer crest, + toward front +Z, - toward back -Z)
-      const theta = Math.atan2(frontComp, Math.max(0.002, upComp))
-      // Left sleeve viewed from +X has +Z on viewer-left (-xCm); Right sleeve from -X has +Z on viewer-right (+xCm)
-      const xCm = (side === 1 ? -1 : 1) * theta * sleeveRadiusCm
-      const yCm = ((along - minAlong) / sleeveSpanM) * params.sleeveLengthCm
+      const iu = Math.max(0, Math.min(NU, Math.round(uvP[k * 2] * NU)))
+      const iv = Math.max(0, Math.min(NV, Math.round(uvP[k * 2 + 1] * NV)))
+      const u = uGrid[iv][iu]
+      const uvV = THREE.MathUtils.clamp(1 - (yCmGrid[iv][iu] - canvasMinY) / canvasH, 0.002, 0.998)
 
       const pt = v.clone().addScaledVector(nm, surfaceOffset)
-      const u = THREE.MathUtils.clamp((xCm - canvasMinX) / canvasW, 0.002, 0.998)
-      const uvV = THREE.MathUtils.clamp(1 - (yCm - canvasMinY) / canvasH, 0.002, 0.998)
-
       positions.push(pt.x, pt.y, pt.z)
       normals.push(nm.x, nm.y, nm.z)
       uvs.push(u, uvV)
@@ -1931,24 +2038,8 @@ export function createProceduralTShirtGeometries(
   const printMeshes: Record<SurfaceName, THREE.BufferGeometry> = {
     front: buildExtendedTorsoPrintMesh('front', subdivided, outerNormals, outerAO, sizeParams, f),
     back: buildExtendedTorsoPrintMesh('back', subdivided, outerNormals, outerAO, sizeParams, f),
-    left_sleeve: buildExtendedSleevePrintMesh(
-      1,
-      subdivided,
-      outerNormals,
-      outerAO,
-      sizeParams,
-      f,
-      sleeveAxisRef[1],
-    ),
-    right_sleeve: buildExtendedSleevePrintMesh(
-      -1,
-      subdivided,
-      outerNormals,
-      outerAO,
-      sizeParams,
-      f,
-      sleeveAxisRef[-1],
-    ),
+    left_sleeve: buildExtendedSleevePrintMesh(1, subdivided, outerNormals, outerAO, sizeParams),
+    right_sleeve: buildExtendedSleevePrintMesh(-1, subdivided, outerNormals, outerAO, sizeParams),
   }
 
   return {

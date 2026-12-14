@@ -490,14 +490,28 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
         minV = Math.min(minV, uv.getY(i))
         maxV = Math.max(maxV, uv.getY(i))
       }
-      // Extended full-surface UVs include a transparent safety border inside (0, 1) to prevent ClampToEdge streaking
-      assert.ok(minU > 0 && minU < 0.25, `${surface} minU=${minU}`)
-      assert.ok(maxU > 0.75 && maxU < 1, `${surface} maxU=${maxU}`)
+      // Torso UVs keep a transparent safety margin inside (0, 1); 360° sleeve UVs span exact [0, 1]
+      // horizontally (meeting seamlessly at the underarm seam) with a vertical margin in (0, 1).
+      if (surface === 'front' || surface === 'back') {
+        assert.ok(minU > 0 && minU < 0.25, `${surface} minU=${minU}`)
+        assert.ok(maxU > 0.75 && maxU < 1, `${surface} maxU=${maxU}`)
+      } else {
+        assert.equal(minU, 0, `${surface} must start cleanly at underarm seam u=0`)
+        assert.equal(maxU, 1, `${surface} must complete full 360-degree wrap to u=1`)
+        // All 512 subdivided exterior sleeve quads must be present (zero missing underside/shoulder faces)
+        assert.equal(uv.count, 512 * 4, `${surface} must include all 512 exterior quads`)
+        // Verify ZERO quads straddle the underarm seam (max per-quad deltaU <= 0.12)
+        for (let q = 0; q < uv.count; q += 4) {
+          const us = [uv.getX(q), uv.getX(q + 1), uv.getX(q + 2), uv.getX(q + 3)]
+          const spanU = Math.max(...us) - Math.min(...us)
+          assert.ok(spanU <= 0.12, `${surface} quad ${q / 4} straddled UV seam (spanU=${spanU})`)
+        }
+      }
       assert.ok(minV > 0 && minV < 0.15, `${surface} minV=${minV}`)
       assert.ok(maxV > 0.85 && maxV < 1, `${surface} maxV=${maxV}`)
 
       // Verify front/back extended print overlays span well beyond the 30x40cm manufacturing box
-      // without bleeding onto the opposite torso side
+      // without bleeding onto the opposite torso side, and sleeves stay strictly on their own side
       printMesh.computeBoundingBox()
       const pb = printMesh.boundingBox!
       if (surface === 'front') {
@@ -508,6 +522,12 @@ test('procedural 3D T-shirt geometry builds valid meshes and non-degenerate UVs 
         assert.ok(pb.max.x - pb.min.x > 0.44, 'Back overlay must extend across full torso width (>30cm)')
         assert.ok(pb.max.y - pb.min.y > 0.60, 'Back overlay must extend from back neckline to bottom hem (>40cm)')
         assert.ok(pb.max.z < 0.04, 'Back overlay must not wrap onto the front torso')
+      } else if (surface === 'left_sleeve') {
+        assert.ok(pb.min.x > 0.18, 'Left sleeve overlay must not bleed onto torso')
+        assert.ok(pb.min.z < -0.04 && pb.max.z > 0.04, 'Left sleeve must wrap full front & back faces')
+      } else {
+        assert.ok(pb.max.x < -0.18, 'Right sleeve overlay must not bleed onto torso')
+        assert.ok(pb.min.z < -0.04 && pb.max.z > 0.04, 'Right sleeve must wrap full front & back faces')
       }
     }
   } finally {
@@ -1367,6 +1387,14 @@ test('multi-size S–XXL 3D geometry scales proportionally, and size switching p
     assert.ok(built.innerLining.attributes.position.count > 0)
     assert.ok(built.sleeveCaps.attributes.position.count > 0)
     assert.ok(built.printMeshes.front.attributes.position.count > 0)
+    assert.equal(built.printMeshes.left_sleeve.attributes.position.count, 512 * 4)
+    assert.equal(built.printMeshes.right_sleeve.attributes.position.count, 512 * 4)
+    // Verify unwrapped 2D sleeve geometry matches 360-degree wrap circumference across all 5 sizes
+    const lsPlanar = buildSurfacePlanarGeometryCm('left_sleeve', dims)
+    const rsPlanar = buildSurfacePlanarGeometryCm('right_sleeve', dims)
+    assert.ok(lsPlanar.sleeveUnwrap && lsPlanar.sleeveUnwrap.wrapCircumferenceCm > dims.sleeveOpeningWidthCm * 2)
+    assert.equal(lsPlanar.sleeveUnwrap.leftDirectionLabel, '← Front')
+    assert.equal(rsPlanar.sleeveUnwrap?.leftDirectionLabel, '← Back')
     built.dispose()
   }
 
