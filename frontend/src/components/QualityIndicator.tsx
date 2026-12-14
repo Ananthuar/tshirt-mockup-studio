@@ -1,5 +1,6 @@
 /**
- * Print quality & boundary validation readout (FR06, FR07, NFR-U2).
+ * Always-visible Print Quality & Boundary Validation card pinned at top of right inspector
+ * (FR06, FR07, NFR-U2).
  *
  * Derives live metrics via pure shared selectors matching backend PrintValidationService
  * and offers optional authoritative server verification via POST /api/v1/projects/{id}/validate.
@@ -41,7 +42,7 @@ export default function QualityIndicator() {
             ? 'N/A'
             : `${surfaceResult.out_of_bounds_percentage.toFixed(2)}%`
         setServerVerifyNote(
-          `Server verified: ${surfaceResult.effective_dpi.toFixed(2)} DPI · Out of bounds: ${oobText}`,
+          `Server verified: ${surfaceResult.effective_dpi.toFixed(2)} DPI · Outside: ${oobText}`,
         )
       }
     } catch (err: unknown) {
@@ -55,23 +56,50 @@ export default function QualityIndicator() {
     }
   }
 
+  const hasLowDpi = validation?.lowResolutionWarning === true
+  const hasOob =
+    validation !== null &&
+    validation.outOfBoundsPercentage !== null &&
+    validation.outOfBoundsPercentage > 0
+
+  const statusPill = !validation
+    ? { label: 'Ready', bg: 'var(--glass-inset)', border: 'var(--glass-border)', color: 'var(--text-muted)' }
+    : hasLowDpi
+      ? { label: 'Low DPI', bg: 'var(--danger-bg)', border: 'var(--danger-border)', color: 'var(--danger-text)' }
+      : hasOob
+        ? { label: 'Clip Risk', bg: 'var(--warn-bg)', border: 'var(--warn-border)', color: 'var(--warn-text)' }
+        : { label: 'Print Ready', bg: 'var(--ok-bg)', border: 'var(--ok-border)', color: 'var(--ok-text)' }
+
   return (
     <section
       data-testid="quality-indicator"
       aria-label={`Print Quality Validation — ${SURFACE_LABELS[activeSurface]}`}
-      className="flex flex-col gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/90 p-3.5"
+      className="glass-panel flex flex-col gap-2 p-3.5"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold tracking-wider text-slate-200 uppercase">
-          Print Quality & Bounds
-        </h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+            Print Quality
+          </h2>
+          <span
+            style={{
+              background: statusPill.bg,
+              borderColor: statusPill.border,
+              color: statusPill.color,
+            }}
+            className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+          >
+            {statusPill.label}
+          </span>
+        </div>
+
         {placement && (
           <button
             type="button"
             data-testid="verify-server-validation"
             disabled={verifying}
             onClick={() => void handleServerVerify()}
-            className="cursor-pointer rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:border-slate-500 disabled:opacity-50"
+            className="glass-btn cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-semibold disabled:opacity-50"
           >
             {verifying ? 'Checking…' : 'Verify API'}
           </button>
@@ -79,82 +107,89 @@ export default function QualityIndicator() {
       </div>
 
       {!validation ? (
-        <p className="text-xs text-slate-400">
-          Place artwork on {SURFACE_LABELS[activeSurface]} to inspect live effective DPI and
-          printable-area coverage.
+        <p className="text-[11px] text-[var(--text-secondary)]">
+          Upload or select a sample on {SURFACE_LABELS[activeSurface]} to inspect live DPI and
+          boundary coverage.
         </p>
       ) : (
         <div className="flex flex-col gap-2 text-xs">
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2.5">
-              <p className="text-[11px] text-slate-400">Effective DPI (min axis)</p>
+            <div className="glass-inset rounded-xl p-2">
+              <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                Effective DPI
+              </p>
               <p
                 data-testid="effective-dpi-value"
-                className={`mt-0.5 font-mono text-base font-bold ${
-                  validation.lowResolutionWarning === true
-                    ? 'text-rose-400'
-                    : validation.lowResolutionWarning === false
-                      ? 'text-emerald-400'
-                      : 'text-slate-200'
-                }`}
+                className="tabular-nums mt-0.5 font-mono text-[15px] font-bold"
+                style={{
+                  color:
+                    validation.lowResolutionWarning === true
+                      ? 'var(--danger-text)'
+                      : validation.lowResolutionWarning === false
+                        ? 'var(--ok-text)'
+                        : 'var(--text-primary)',
+                }}
               >
                 {validation.effectiveDpi.toFixed(2)}
               </p>
-              <p className="mt-0.5 font-mono text-[10px] text-slate-500">
-                H: {validation.horizontalDpi.toFixed(2)} · V: {validation.verticalDpi.toFixed(2)}
+              <p className="tabular-nums font-mono text-[9.5px] text-[var(--text-muted)]">
+                H {validation.horizontalDpi.toFixed(1)} · V {validation.verticalDpi.toFixed(1)}
               </p>
             </div>
 
-            <div className="rounded-lg border border-slate-800 bg-slate-950/75 p-2.5">
-              <p className="text-[11px] text-slate-400">Outside Print Area</p>
+            <div className="glass-inset rounded-xl p-2">
+              <p className="text-[10px] font-medium text-[var(--text-muted)]">
+                Outside Bounds
+              </p>
               <p
                 data-testid="out-of-bounds-value"
-                className={`mt-0.5 font-mono text-base font-bold ${
-                  validation.outOfBoundsPercentage === null
-                    ? 'text-slate-400'
-                    : validation.outOfBoundsPercentage > 0
-                      ? 'text-amber-400'
-                      : 'text-emerald-400'
-                }`}
+                className="tabular-nums mt-0.5 font-mono text-[15px] font-bold"
+                style={{
+                  color:
+                    validation.outOfBoundsPercentage === null
+                      ? 'var(--text-muted)'
+                      : validation.outOfBoundsPercentage > 0
+                        ? 'var(--warn-text)'
+                        : 'var(--ok-text)',
+                }}
               >
                 {validation.outOfBoundsPercentage === null
                   ? 'N/A'
                   : `${validation.outOfBoundsPercentage.toFixed(2)}%`}
               </p>
-              <p className="mt-0.5 text-[10px] text-slate-500">
+              <p className="text-[9.5px] text-[var(--text-muted)]">
                 {validation.calibrationAvailable ? 'Includes rotation' : 'Uncalibrated'}
               </p>
             </div>
           </div>
 
-          {validation.lowResolutionWarning === true && (
+          {hasLowDpi && (
             <div
               data-testid="low-resolution-warning"
-              className="rounded-lg border border-rose-500/45 bg-rose-950/45 px-2.5 py-2 text-[11px] text-rose-200"
+              className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-2 text-[11px] leading-snug text-[var(--danger-text)]"
             >
-              <strong>Low Resolution Warning:</strong> Effective DPI is below the provisional{' '}
-              {dpiThreshold ?? 150} DPI threshold. Reduce physical print size, upload a
-              higher-resolution image, or use <strong>AI Resolution Enhance</strong> (increases
-              pixel resolution without guaranteeing recovery of lost detail).
+              <strong>Low Resolution:</strong> Below provisional {dpiThreshold ?? 150} DPI
+              threshold. Reduce size, upload a higher-res file, or run{' '}
+              <strong>AI Enhance</strong> (increases pixel density only; does not guarantee
+              recovery of lost detail).
             </div>
           )}
 
-          {validation.outOfBoundsPercentage !== null &&
-            validation.outOfBoundsPercentage > 0 && (
-              <div
-                data-testid="out-of-bounds-warning"
-                className="rounded-lg border border-amber-500/45 bg-amber-950/45 px-2.5 py-2 text-[11px] text-amber-200"
-              >
-                <strong>Boundary Warning:</strong>{' '}
-                {validation.outOfBoundsPercentage.toFixed(2)}% of the rotated artwork extends
-                beyond the calibrated printable area and will clip on print.
-              </div>
-            )}
+          {hasOob && (
+            <div
+              data-testid="out-of-bounds-warning"
+              className="rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-2 text-[11px] leading-snug text-[var(--warn-text)]"
+            >
+              <strong>Boundary Warning:</strong>{' '}
+              {validation.outOfBoundsPercentage!.toFixed(2)}% extends outside the printable
+              area and will clip on print.
+            </div>
+          )}
 
           {serverVerifyNote && (
             <p
               data-testid="server-validation-note"
-              className="rounded border border-sky-500/35 bg-sky-950/35 px-2.5 py-1.5 font-mono text-[11px] text-sky-200"
+              className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 font-mono text-[10.5px] text-[var(--accent-text)]"
             >
               {serverVerifyNote}
             </p>
@@ -165,9 +200,9 @@ export default function QualityIndicator() {
       {surfaceConfig?.calibration_status === 'provisional' && (
         <p
           data-testid="provisional-calibration-notice"
-          className="rounded-md border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[10px] leading-relaxed text-slate-400"
+          className="text-[10px] leading-snug text-[var(--text-muted)]"
         >
-          Provisional size M prototype calibration (unverified for manufacturing).
+          Provisional Size M calibration (unverified for commercial manufacturing).
         </p>
       )}
     </section>

@@ -26,6 +26,13 @@ export const SURFACE_LABELS: Record<SurfaceName, string> = {
 export type LightingMode = 'studio' | 'cinematic'
 export type TurntableSpeed = 'off' | 'slow' | 'normal' | 'fast'
 export type CameraPreset = SurfaceName | 'overview'
+export type StudioTheme = 'light' | 'dark'
+
+export interface StudioToast {
+  id: number
+  message: string
+  tone: 'success' | 'info' | 'warning'
+}
 
 export interface SurfacePlacementState {
   activeVariantId: string

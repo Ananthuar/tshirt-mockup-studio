@@ -1,5 +1,5 @@
 /**
- * Design Export modal (FR12, docs/API.md §2.8).
+ * Design Export modal in Apple Liquid Glass styling (FR12, docs/API.md §2.8).
  *
  * Clearly distinguishes transparent per-surface Print Surface Pack (ZIP) output
  * from the visual 2D Mockup Sheet (PNG), surfaces print quality/boundary warnings
@@ -14,6 +14,7 @@ import { useDesignStore } from '../store/useDesignStore.ts'
 import type { ExportDpi, ExportFormat } from '../types/api.ts'
 import { SURFACE_LABELS, SURFACE_ORDER } from '../types/design.ts'
 import { evaluateSurfaceValidation } from '../utils/printValidation.ts'
+import { CloseIcon, DownloadIcon } from './Icons.tsx'
 
 interface ExportModalProps {
   onClose: () => void
@@ -35,6 +36,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
   const garment = useDesignStore((s) => s.garment)
   const garmentColor = useDesignStore((s) => s.garmentColor)
   const surfaces = useDesignStore((s) => s.surfaces)
+  const showToast = useDesignStore((s) => s.showToast)
 
   const [format, setFormat] = useState<ExportFormat>('print_bundle_zip')
   const [dpi, setDpi] = useState<ExportDpi>(150)
@@ -102,6 +104,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
     try {
       const downloaded = await exportCurrentDesign({ format, dpi })
       setLastDownload(downloaded)
+      showToast(`Exported ${downloaded.filename}`, 'success')
     } catch (err: unknown) {
       setErrorMessage(
         err instanceof ApiClientError
@@ -119,15 +122,16 @@ export default function ExportModal({ onClose }: ExportModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      style={{ background: 'var(--glass-modal-scrim)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-3">
+      <div className="glass-modal studio-scroll flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 overflow-y-auto p-5 text-[var(--text-primary)]">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--glass-border)] pb-3.5">
           <div>
-            <h2 id="export-modal-title" className="text-base font-semibold text-white">
+            <h2 id="export-modal-title" className="text-base font-semibold tracking-tight">
               Export Customized Design
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               Exports your current live design snapshot directly from backend-verified artwork
               files without modifying or saving your project.
             </p>
@@ -136,9 +140,10 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             type="button"
             data-testid="close-export-modal"
             onClick={onClose}
-            className="cursor-pointer rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+            aria-label="Close export dialog"
+            className="glass-btn flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full"
           >
-            Close
+            <CloseIcon />
           </button>
         </div>
 
@@ -149,21 +154,21 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             data-testid="export-format-print_bundle_zip"
             aria-pressed={format === 'print_bundle_zip'}
             onClick={() => setFormat('print_bundle_zip')}
-            className={`flex cursor-pointer flex-col gap-1.5 rounded-xl border p-3.5 text-left transition ${
+            className={`flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-3.5 text-left transition ${
               format === 'print_bundle_zip'
-                ? 'border-emerald-400 bg-emerald-500/10 ring-1 ring-emerald-400/50'
-                : 'border-slate-700 bg-slate-950/60 hover:border-slate-500'
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-border)]'
+                : 'border-[var(--glass-border-strong)] bg-[var(--glass-inset)] hover:bg-[var(--glass-inset-hover)]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
                 Print Surface Pack (ZIP)
               </span>
-              <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200">
+              <span className="rounded-full border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ok-text)]">
                 Print Artwork
               </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-slate-300">
+            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
               Transparent RGBA PNG per configured surface sized to provisional size M
               printable boundaries with rotation, embedded DPI metadata,{' '}
               <span className="font-mono">manifest.json</span>, and visual spec sheet.
@@ -175,21 +180,21 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             data-testid="export-format-mockup_sheet_png"
             aria-pressed={format === 'mockup_sheet_png'}
             onClick={() => setFormat('mockup_sheet_png')}
-            className={`flex cursor-pointer flex-col gap-1.5 rounded-xl border p-3.5 text-left transition ${
+            className={`flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-3.5 text-left transition ${
               format === 'mockup_sheet_png'
-                ? 'border-sky-400 bg-sky-500/10 ring-1 ring-sky-400/50'
-                : 'border-slate-700 bg-slate-950/60 hover:border-slate-500'
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent-border)]'
+                : 'border-[var(--glass-border-strong)] bg-[var(--glass-inset)] hover:bg-[var(--glass-inset-hover)]'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
                 Visual Mockup Sheet (PNG)
               </span>
-              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+              <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-text)]">
                 Visual Preview
               </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-slate-300">
+            <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
               Single 4-panel 2D garment visual review sheet over your selected garment colour
               with dimensions and DPI readouts. Not a calibrated production print file.
             </p>
@@ -198,15 +203,17 @@ export default function ExportModal({ onClose }: ExportModalProps) {
 
         {/* Print bundle resolution selector */}
         {format === 'print_bundle_zip' && (
-          <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/75 px-3.5 py-2.5">
+          <div className="glass-inset flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5">
             <div>
-              <p className="text-xs font-medium text-white">Surface PNG Output Resolution</p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs font-medium text-[var(--text-primary)]">
+                Surface PNG Output Resolution
+              </p>
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 150 DPI is lightweight (~1772×2362 px torso); 300 DPI yields higher-density
                 print canvases (~3543×4724 px torso).
               </p>
             </div>
-            <div className="inline-flex shrink-0 rounded-md border border-slate-700 bg-slate-900 p-0.5">
+            <div className="glass-inset inline-flex shrink-0 rounded-xl p-0.5">
               {([150, 300] as const).map((val) => (
                 <button
                   key={val}
@@ -215,10 +222,10 @@ export default function ExportModal({ onClose }: ExportModalProps) {
                   aria-pressed={dpi === val}
                   disabled={exporting}
                   onClick={() => setDpi(val)}
-                  className={`cursor-pointer rounded px-2.5 py-1 font-mono text-xs font-semibold transition ${
+                  className={`cursor-pointer rounded-[9px] px-2.5 py-1 font-mono text-xs font-semibold transition ${
                     dpi === val
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800'
+                      ? 'bg-[var(--glass-control-hover)] text-[var(--text-primary)] shadow-xs ring-1 ring-[var(--accent-border)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {val} DPI
@@ -229,25 +236,29 @@ export default function ExportModal({ onClose }: ExportModalProps) {
         )}
 
         {/* Live design summary */}
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-800 bg-slate-950/75 p-3.5 text-xs">
+        <div className="glass-inset flex flex-col gap-2 rounded-2xl p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-200">
+            <span className="font-semibold text-[var(--text-primary)]">
               Exporting · {projectName.trim() || 'Untitled Project'}
             </span>
             {hasUnsavedChanges && (
-              <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+              <span className="rounded-full border border-[var(--warn-border)] bg-[var(--warn-bg)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--warn-text)]">
                 Includes unsaved live edits
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
-            <span>
-              Colour:{' '}
-              <strong className="font-mono text-white">{garmentColor}</strong>
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
+            <span className="inline-flex items-center gap-1.5">
+              Colour:
+              <span
+                className="inline-block h-3 w-3 rounded-full border border-slate-400/40"
+                style={{ backgroundColor: garmentColor }}
+              />
+              <strong className="font-mono text-[var(--text-primary)]">{garmentColor}</strong>
             </span>
             <span>
               Configured Surfaces:{' '}
-              <strong className="text-white">
+              <strong className="text-[var(--text-primary)]">
                 {configuredSurfaces.length > 0
                   ? configuredSurfaces.map((s) => SURFACE_LABELS[s.surface]).join(', ')
                   : 'Blank garment (0 surfaces)'}
@@ -258,9 +269,9 @@ export default function ExportModal({ onClose }: ExportModalProps) {
           {activeWarnings.length > 0 && (
             <div
               data-testid="export-print-warnings"
-              className="mt-1 rounded-lg border border-amber-500/40 bg-amber-950/35 p-2.5 text-[11px] text-amber-200"
+              className="mt-1 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] p-2.5 text-[11px] text-[var(--warn-text)]"
             >
-              <p className="font-semibold">Print Quality & Boundary Warnings:</p>
+              <p className="font-semibold">Print Quality &amp; Boundary Warnings:</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-4">
                 {activeWarnings.map((warning) => (
                   <li key={warning}>{warning}</li>
@@ -270,7 +281,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
           )}
         </div>
 
-        <p className="rounded-lg border border-amber-500/30 bg-amber-950/25 px-3 py-2 text-[11px] leading-relaxed text-amber-200/90">
+        <p className="rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] px-3 py-2 text-[11px] leading-relaxed text-[var(--warn-text)]">
           {calibrationStatus === 'uncalibrated' ? (
             <>
               <strong>Uncalibrated Garment Notice:</strong> Garment physical calibration is
@@ -292,7 +303,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
           <div
             data-testid="export-error-banner"
             role="alert"
-            className="rounded-lg border border-rose-500/50 bg-rose-950/50 p-3 text-xs text-rose-200"
+            className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3 text-xs text-[var(--danger-text)]"
           >
             {errorMessage}
           </div>
@@ -301,22 +312,22 @@ export default function ExportModal({ onClose }: ExportModalProps) {
         {lastDownload && (
           <div
             data-testid="export-success-banner"
-            className="rounded-lg border border-emerald-500/40 bg-emerald-950/35 p-3 text-xs text-emerald-200"
+            className="rounded-xl border border-[var(--ok-border)] bg-[var(--ok-bg)] p-3 text-xs text-[var(--ok-text)]"
           >
             Download initiated:{' '}
-            <strong data-testid="export-downloaded-filename" className="font-mono text-white">
+            <strong data-testid="export-downloaded-filename" className="font-mono">
               {lastDownload.filename}
             </strong>{' '}
             ({formatByteSize(lastDownload.byteSize)})
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 border-t border-slate-800 pt-3">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--glass-border)] pt-3.5">
           <button
             type="button"
             onClick={onClose}
             disabled={exporting}
-            className="cursor-pointer rounded-md border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            className="glass-btn cursor-pointer rounded-full px-4 py-2 text-xs font-semibold disabled:opacity-50"
           >
             Close
           </button>
@@ -325,7 +336,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             data-testid="submit-export-button"
             disabled={exporting}
             onClick={() => void handleExport()}
-            className="flex cursor-pointer items-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+            className="glass-btn-primary flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           >
             {exporting ? (
               <>
@@ -333,11 +344,14 @@ export default function ExportModal({ onClose }: ExportModalProps) {
                 <span>Generating Export…</span>
               </>
             ) : (
-              <span>
-                {format === 'print_bundle_zip'
-                  ? `Export Print Pack (${dpi} DPI ZIP)`
-                  : 'Export Visual Mockup (PNG)'}
-              </span>
+              <>
+                <DownloadIcon />
+                <span>
+                  {format === 'print_bundle_zip'
+                    ? `Export Print Pack (${dpi} DPI ZIP)`
+                    : 'Export Visual Mockup (PNG)'}
+                </span>
+              </>
             )}
           </button>
         </div>

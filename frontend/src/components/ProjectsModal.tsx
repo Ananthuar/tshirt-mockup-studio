@@ -1,5 +1,6 @@
 /**
- * Saved Projects modal supporting Load Project and non-destructive Soft Archival (FR10).
+ * Saved Projects modal in Apple Liquid Glass styling (FR10).
+ * Supports Load Project, non-destructive Soft Archival, and lightweight skeleton loaders.
  */
 
 import { useEffect, useState } from 'react'
@@ -10,6 +11,7 @@ import {
   refreshSavedProjects,
 } from '../services/projectWorkflow.ts'
 import { ApiClientError } from '../services/apiClient.ts'
+import { CloseIcon } from './Icons.tsx'
 
 interface ProjectsModalProps {
   onClose: () => void
@@ -19,6 +21,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
   const savedProjects = useDesignStore((s) => s.savedProjects)
   const activeProjectId = useDesignStore((s) => s.projectId)
   const hasUnsavedChanges = useDesignStore((s) => s.hasUnsavedChanges)
+  const showToast = useDesignStore((s) => s.showToast)
 
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -64,7 +67,8 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
     setPendingLoadId(null)
     setError(null)
     try {
-      await loadSavedProject(projectId)
+      const loaded = await loadSavedProject(projectId)
+      showToast(`Loaded "${loaded.name}"`, 'success')
       onClose()
     } catch (err: unknown) {
       setError(
@@ -107,31 +111,33 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="projects-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      style={{ background: 'var(--glass-modal-scrim)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
     >
-      <div className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-xl border border-slate-700 bg-slate-900 text-slate-100 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+      <div className="glass-modal flex max-h-[82vh] w-full max-w-lg flex-col text-[var(--text-primary)]">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--glass-border)] px-5 py-4">
           <div>
-            <h2 id="projects-modal-title" className="text-sm font-semibold text-white">
+            <h2 id="projects-modal-title" className="text-sm font-semibold tracking-tight">
               Saved Projects
             </h2>
-            <p className="text-xs text-slate-400">
-              Load a saved design or archive it (originals and artwork files stay preserved).
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Load a saved design or soft-archive it (originals and artwork files stay preserved).
             </p>
           </div>
           <button
             type="button"
             data-testid="close-projects-modal"
             onClick={onClose}
-            className="cursor-pointer rounded-md border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+            aria-label="Close saved projects dialog"
+            className="glass-btn flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full"
           >
-            Close
+            <CloseIcon />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="studio-scroll flex-1 overflow-y-auto p-4">
           {error && (
-            <p className="mb-3 rounded-lg border border-rose-500/40 bg-rose-950/50 p-2.5 text-xs text-rose-200">
+            <p className="mb-3 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-2.5 text-xs text-[var(--danger-text)]">
               {error}
             </p>
           )}
@@ -139,7 +145,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
           {archiveNotice && (
             <p
               data-testid="projects-archive-notice"
-              className="mb-3 rounded-lg border border-emerald-500/40 bg-emerald-950/35 p-2.5 text-xs text-emerald-200"
+              className="mb-3 rounded-xl border border-[var(--ok-border)] bg-[var(--ok-bg)] p-2.5 text-xs text-[var(--ok-text)]"
             >
               {archiveNotice}
             </p>
@@ -149,7 +155,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
             <div
               data-testid="confirm-load-unsaved-banner"
               role="alert"
-              className="mb-3 flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-950/50 p-3 text-xs text-amber-200"
+              className="mb-3 flex flex-col gap-2 rounded-xl border border-[var(--warn-border)] bg-[var(--warn-bg)] p-3 text-xs text-[var(--warn-text)]"
             >
               <p>
                 You have unsaved edits in your active studio. Loading this project will discard
@@ -159,7 +165,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                 <button
                   type="button"
                   onClick={() => setPendingLoadId(null)}
-                  className="cursor-pointer rounded border border-slate-600 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                  className="glass-btn cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium"
                 >
                   Cancel
                 </button>
@@ -167,7 +173,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                   type="button"
                   data-testid="confirm-load-unsaved"
                   onClick={() => void executeLoad(pendingLoadId)}
-                  className="cursor-pointer rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
+                  className="cursor-pointer rounded-full bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
                 >
                   Discard &amp; Load Project
                 </button>
@@ -176,10 +182,17 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
           )}
 
           {loading ? (
-            <p className="py-8 text-center text-xs text-slate-400">Loading saved projects…</p>
+            <div className="flex flex-col gap-2 py-2" aria-label="Loading saved projects">
+              {[0, 1, 2].map((idx) => (
+                <div
+                  key={idx}
+                  className="glass-inset h-14 animate-pulse rounded-2xl"
+                />
+              ))}
+            </div>
           ) : savedProjects.length === 0 ? (
-            <p className="py-8 text-center text-xs text-slate-400">
-              No saved projects yet. Customize your T-shirt and click Save Project.
+            <p className="py-10 text-center text-xs text-[var(--text-muted)]">
+              No saved projects yet. Customize your T-shirt and click Save.
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -190,22 +203,24 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                   <li
                     key={proj.id}
                     data-testid={`saved-project-row-${proj.id}`}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/75 px-3.5 py-2.5"
+                    className="glass-inset flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span
-                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/30"
+                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-slate-400/40"
                           style={{ backgroundColor: proj.garment_color }}
                         />
-                        <p className="truncate text-sm font-medium text-white">{proj.name}</p>
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {proj.name}
+                        </p>
                         {isCurrent && (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          <span className="rounded-full border border-[var(--ok-border)] bg-[var(--ok-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ok-text)]">
                             Active
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-[11px] text-slate-400">
+                      <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                         Surfaces:{' '}
                         {proj.configured_surfaces.length > 0
                           ? proj.configured_surfaces.map((s) => s.replace('_', ' ')).join(', ')
@@ -219,7 +234,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                         data-testid={`load-project-${proj.id}`}
                         disabled={isBusy}
                         onClick={() => handleLoad(proj.id)}
-                        className="cursor-pointer rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        className="glass-btn-primary cursor-pointer rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-50"
                       >
                         Load
                       </button>
@@ -228,7 +243,7 @@ export default function ProjectsModal({ onClose }: ProjectsModalProps) {
                         data-testid={`archive-project-${proj.id}`}
                         disabled={isBusy}
                         onClick={() => void handleArchive(proj.id, proj.name)}
-                        className="cursor-pointer rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-rose-300 hover:border-rose-400/50 hover:bg-rose-950/40 disabled:opacity-50"
+                        className="glass-btn cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-[var(--danger-text)] disabled:opacity-50"
                       >
                         Archive
                       </button>

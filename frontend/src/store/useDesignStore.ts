@@ -25,6 +25,8 @@ import type {
   LightingMode,
   PendingAIPreview,
   SaveStatus,
+  StudioTheme,
+  StudioToast,
   SurfaceAIOperationStatus,
   SurfacePlacementState,
   SurfacesStateMap,
@@ -36,6 +38,7 @@ import type {
 import { SURFACE_ORDER } from '../types/design.ts'
 import {
   computeInitialPlacementSizeCm,
+  getSurfaceCalibration,
   normalizeDimensionCm,
   normalizeRotationDeg,
 } from '../utils/printValidation.ts'
@@ -181,8 +184,10 @@ export interface DesignStoreState {
   activeSurface: SurfaceName
   surfaces: SurfacesStateMap
 
-  // Slice 3: Frontend-Only 3D Viewer Preferences
+  // Slice 3: Frontend-Only 3D Viewer & UI Theme Preferences
   viewer: ViewerPreferences
+  theme: StudioTheme
+  toast: StudioToast | null
 
   // Slice 4: Undo/Redo History & Async Upload / AI Correlation
   past: DesignSnapshot[]
@@ -223,6 +228,9 @@ export interface DesignStoreState {
     patch: Partial<Pick<SurfacePlacementState, 'x' | 'y' | 'rotation'>>,
   ) => void
   centerSurfaceArtwork: (surface: SurfaceName) => void
+  fitSurfaceArtwork: (surface: SurfaceName) => void
+  resetSurfaceRotation: (surface: SurfaceName) => void
+  nudgeSurfaceArtwork: (surface: SurfaceName, deltaX: number, deltaY: number) => void
   toggleSurfaceLock: (surface: SurfaceName) => void
   toggleAspectRatioLock: (surface: SurfaceName) => void
   clearSurfaceArtwork: (surface: SurfaceName) => void
@@ -255,10 +263,14 @@ export interface DesignStoreState {
   acceptSurfaceAIPreview: (surface: SurfaceName) => boolean
   rejectSurfaceAIPreview: (surface: SurfaceName) => void
 
-  // Actions — Viewer Preferences (Frontend-Only, Non-Undoable)
+  // Actions — Viewer & UI Theme Preferences (Frontend-Only, Non-Undoable)
   setLightingMode: (mode: LightingMode) => void
   setTurntableSpeed: (speed: TurntableSpeed) => void
   focusCameraPreset: (preset: CameraPreset) => void
+  setTheme: (theme: StudioTheme) => void
+  toggleTheme: () => void
+  showToast: (message: string, tone?: StudioToast['tone']) => void
+  dismissToast: () => void
 }
 
 function pushHistoryUpdate(
@@ -309,6 +321,8 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
     cameraPreset: 'front',
     cameraFocusNonce: 0,
   },
+  theme: 'light',
+  toast: null,
 
   past: [],
   future: [],
@@ -638,6 +652,77 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
         surfaces: {
           ...state.surfaces,
           [surface]: { ...current, x: 0.5, y: 0.5 },
+        },
+      })
+    }),
+
+  fitSurfaceArtwork: (surface) =>
+    set((state) => {
+      const current = state.surfaces[surface]
+      if (!current || current.isLocked) {
+        return {}
+      }
+      const cal = getSurfaceCalibration(state.garment?.surface_config, surface)
+      const printableW = cal ? cal.printable_width_cm : surface.includes('sleeve') ? 10 : 30
+      const printableH = cal ? cal.printable_height_cm : surface.includes('sleeve') ? 10 : 40
+      const safeW = printableW * 0.88
+      const safeH = printableH * 0.88
+      const aspect =
+        current.pixelWidth > 0 && current.pixelHeight > 0
+          ? current.pixelWidth / current.pixelHeight
+          : current.widthCm / Math.max(0.01, current.heightCm)
+      let targetW = safeW
+      let targetH = safeW / aspect
+      if (targetH > safeH) {
+        targetH = safeH
+        targetW = safeH * aspect
+      }
+      const normW = normalizeDimensionCm(targetW)
+      const normH = normalizeDimensionCm(targetH)
+      if (normW === null || normH === null) {
+        return {}
+      }
+      return pushHistoryUpdate(state, {
+        surfaces: {
+          ...state.surfaces,
+          [surface]: {
+            ...current,
+            x: 0.5,
+            y: 0.5,
+            widthCm: normW,
+            heightCm: normH,
+            rotation: 0,
+          },
+        },
+      })
+    }),
+
+  resetSurfaceRotation: (surface) =>
+    set((state) => {
+      const current = state.surfaces[surface]
+      if (!current || current.isLocked) {
+        return {}
+      }
+      return pushHistoryUpdate(state, {
+        surfaces: {
+          ...state.surfaces,
+          [surface]: { ...current, rotation: 0 },
+        },
+      })
+    }),
+
+  nudgeSurfaceArtwork: (surface, deltaX, deltaY) =>
+    set((state) => {
+      const current = state.surfaces[surface]
+      if (!current || current.isLocked) {
+        return {}
+      }
+      const nextX = Number((current.x + deltaX).toFixed(4))
+      const nextY = Number((current.y + deltaY).toFixed(4))
+      return pushHistoryUpdate(state, {
+        surfaces: {
+          ...state.surfaces,
+          [surface]: { ...current, x: nextX, y: nextY },
         },
       })
     }),
@@ -1013,4 +1098,18 @@ export const useDesignStore = create<DesignStoreState>((set, get) => ({
         cameraFocusNonce: state.viewer.cameraFocusNonce + 1,
       },
     })),
+
+  setTheme: (theme) => set({ theme }),
+
+  toggleTheme: () =>
+    set((state) => ({
+      theme: state.theme === 'light' ? 'dark' : 'light',
+    })),
+
+  showToast: (message, tone = 'success') =>
+    set({
+      toast: { id: Date.now() + Math.random(), message, tone },
+    }),
+
+  dismissToast: () => set({ toast: null }),
 }))

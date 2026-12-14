@@ -872,12 +872,12 @@ export default function GarmentViewer() {
         </button>
       </div>
 
-      {/* Bottom-left subtle interaction hint */}
+      {/* Subtle interaction hint positioned below top-left badge so it never overlaps the floating bottom dock */}
       <div
         data-testid="viewport-interaction-hint"
-        className="pointer-events-none absolute bottom-3.5 left-3.5 z-10 hidden sm:flex"
+        className="pointer-events-none absolute top-[52px] left-3.5 z-10 hidden sm:flex"
       >
-        <div className={`${hudPillClass} px-3 py-1 text-[11px] opacity-90`}>
+        <div className={`${hudPillClass} px-2.5 py-0.5 text-[10.5px] opacity-80`}>
           Drag to rotate · Scroll to zoom · Right-drag to pan
         </div>
       </div>
