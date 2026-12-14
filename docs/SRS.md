@@ -31,10 +31,10 @@ The purpose of this Software Requirements Specification is to:
 
 The initial prototype covers an end-to-end web workflow for 3D T-shirt customization:
 
-- Interactive 3D visualization of a T-shirt with camera rotation and zoom, garment colour selection, Studio and Cinematic lighting modes, and turntable controls (Off, Slow, Normal, and Fast).
-- Artwork upload supporting transparent PNG images and ordinary images requiring background removal, while preserving original uploaded files.
-- Independent artwork customization across four garment surfaces: front, back, left sleeve, and right sleeve.
-- Interactive 2D artwork editor rendered on a full garment-shaped silhouette (front, back, left sleeve, right sleeve) supporting positioning, resizing, rotation, magnetic center snapping, zoom/expand, locking, live planar physical cm measurement annotations (collar/shoulder, left/right side seam, bottom hem/cuff, center offset), and real-time synchronization with the 3D garment preview.
+- Interactive 3D visualization of a procedural Catmull-Clark thin-shell T-shirt (welded ribbed collar, natural oval sleeves, hollow folded cuffs/hem, continuous cotton interior) with mouse-controlled 360° orbital rotation, zoom, pan, 12 smooth spherical camera transitions, garment colour selection, Studio and Cinematic lighting modes, turntable controls (Off, Slow, Normal, and Fast), and an Apple Liquid Glass-inspired Light/Dark interface.
+- Artwork upload supporting transparent PNG images and ordinary images requiring background removal (plus built-in sample presets routed through the real upload pipeline), while preserving original uploaded files.
+- Independent artwork customization across four garment surfaces: front, back, left sleeve, and right sleeve, including extended garment-clipped visual coverage on front/back and continuous 360-degree seam-aware wrapping around both sleeves (while preserving calibrated rectangular manufacturing print regions separately).
+- Interactive 2D artwork editor rendered on a full garment-shaped silhouette (front, back, and unwrapped 360-degree left/right sleeves showing shoulder seam, cuff, circumferential orientation, and underarm seam) supporting positioning, resizing, rotation, magnetic center snapping, zoom/expand, locking, live planar/unwrapped physical cm measurement annotations (collar/shoulder, left/right side or seam edge, bottom hem/cuff, center offset), and real-time synchronization with the 3D garment preview.
 - Physical print dimension display in centimetres and artwork placement measurements relative to the collar or shoulder seam across provisional flat-garment calibrations for sizes **S, M, L, XL, and XXL** (with **Size M** preserved as the default initial reference and backward-compatible baseline).
 - Print quality and boundary validation, including effective DPI calculation, low-resolution warnings, and calculation of the percentage of artwork outside the printable area.
 - AI-powered background removal with transparent PNG output, original image preservation, preview, and accept/reject controls.
@@ -139,10 +139,10 @@ The following technology stack is proposed for the prototype:
 | **Database** | PostgreSQL |
 | **ORM & Database Migrations** | SQLAlchemy, Alembic |
 | **Image Processing** | Pillow, OpenCV |
-| **AI Background Removal** | `rembg` |
-| **AI Image Upscaling** | Real-ESRGAN |
+| **AI Background Removal** | `rembg` (`u2net.onnx` via CPU `onnxruntime`) |
+| **AI Image Upscaling** | Real-ESRGAN (`realesr-general-x4v3.pth` via `spandrel` + CPU PyTorch) |
 
-> **Feasibility Notice:** AI libraries (`rembg` and Real-ESRGAN) are subject to compatibility and hardware testing. All proposed technologies remain subject to implementation feasibility during prototype development and will only be revised after review and approval.
+> **Implementation & Feasibility Status:** All stack technologies above were tested and verified in the local Linux CPU prototype (`rembg` `u2net.onnx` and official `xinntao/Real-ESRGAN` `realesr-general-x4v3.pth` loaded safely via `spandrel` + CPU PyTorch `weights_only=True` for Python 3.12 / NumPy 2.5 compatibility without CUDA). CPU inference latency remains hardware-dependent, and mandatory authentication/authorization (`NFR-S5`) plus asynchronous AI job queuing remain deferred prior to any networked deployment.
 
 ---
 

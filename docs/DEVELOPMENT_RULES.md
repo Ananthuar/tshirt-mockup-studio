@@ -72,7 +72,7 @@ After executing an approved task, Antigravity must report:
 ### 3.1 Allowed Read-Only Inspection vs. Approval-Gated Actions
 
 - **Safe, Task-Relevant Read-Only Operations (Permitted Without Repeated Approval):**
-  - Reading project documentation and source files inside `/home/ananthu/Projects/tshirt-mockup-studio`.
+  - Reading project documentation and source files inside the project repository root (`<project-root>`).
   - Inspecting project directory structure.
   - Checking installed runtime versions (e.g., Node.js, npm, Python, Git).
   - Running read-only Git and repository inspection commands: `git status`, `git diff`, `git diff --cached`, `git check-ignore`, and read-only file checksum checks (e.g., `sha256sum`).
@@ -88,7 +88,7 @@ After executing an approved task, Antigravity must report:
 
 Antigravity **must not**:
 
-1. Modify unrelated files or directories outside the approved task scope (or outside `/home/ananthu/Projects/tshirt-mockup-studio`).
+1. Modify unrelated files or directories outside the approved task scope (or outside `<project-root>`).
 2. Introduce unapproved features or invent requirements.
 3. Change the approved technology stack without discussion and approval.
 4. Install dependencies without explicit approval (including via auto-downloading package runners such as `npx`).
@@ -358,7 +358,7 @@ Whenever implementation or testing requires modifying an approved requirement, a
 
 - Keep all five specification documents at **Version 1.0** unless explicitly instructed to increment them.
 - Keep unresolved technical and business decisions clearly visible across documents and distinct from approved decisions.
-- **Version 1.0 Alignment Status:** The pre-implementation cross-document consistency pass aligning `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/API.md`, `docs/DEVELOPMENT_RULES.md`, and `README.md` with `docs/SRS.md` (Version 1.0) and `.gitignore` was completed in Task 8 (covering soft archival/`archived` status and archived-project API responses, disabled initial artwork deletion, automatic backend draft creation, frontend-only viewer preferences, DPI and post-rounding precision rules, `UploadContext` vs. `AIOperationContext` with active-surface independence, garment calibration immutability, provisional blank-garment quotation eligibility, uncertain save/commit recovery, and unresolved idempotency persistence). Any future specification change must follow the Controlled Design-Change Procedure above.
+- **Version 1.0 Alignment Status:** All five core specifications (`docs/SRS.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/API.md`, `docs/DEVELOPMENT_RULES.md`) remain strictly at **Version 1.0** and were synchronized during the final release handover pass with `README.md`, `docs/USER_GUIDE.md`, `docs/INSTALLATION.md`, `docs/PROJECT_SUMMARY.md`, `docs/DEMO_GUIDE.md`, and the verified codebase (covering `FR01`–`FR13`, Apple Liquid Glass Light/Dark UI, Catmull-Clark thin-shell garment geometry, multi-size `S`–`XXL` provisional calibration, full garment-shaped 2D precision editor, extended front/back mapping, continuous 360° sleeve wrapping, real CPU AI `rembg`/`Real-ESRGAN`, durable `idempotency_keys`, calibrated ZIP vs. visual mockup exports, and mandatory deferred `NFR-S5` auth/Phase 2 async job queues). Any future specification change must follow the Controlled Design-Change Procedure above.
 
 ---
 
